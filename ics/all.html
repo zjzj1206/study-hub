@@ -146,7 +146,7 @@
 </ul>
 <hr />
 <h1>01 · 系统概述与基本模型</h1>
-<p>从运行 hello 程序开始，追踪指令和数据如何经过 CPU、内存与操作系统。</p>
+<p>从 hello.c 到屏幕上的一行文字，中间发生了什么？先看编译和链接如何生成可执行文件，再跟着 Shell 启动程序，看 CPU 如何取指、程序如何请求输出。</p>
 <p>来源：第 1 讲课件 pp.16～42；第 4 讲 pp.12～24；教材第 1 章。第 1 讲的课程历史、组织与成绩说明列于文末，以免与技术内容混淆。</p>
 <h2 id="section-8">信息就是位加上解释<a class="anchor" href="#section-8" aria-label="链接到本节">#</a></h2>
 <p>同一串比特可以解释为整数、浮点数、字符、地址或指令。例如 <code>0x3F800000</code> 按 IEEE binary32 是 1.0，按无符号整数是 1065353216。机器不会凭位串自动知道程序员“本来想要”的类型；指令、数据布局和语言规则共同决定意义。</p>
@@ -160,7 +160,7 @@
 <li>汇编器把指令编码为字节，目标文件还含符号、节、重定位记录，通常不能直接运行。</li>
 <li>链接器合并目标文件与库，解析跨文件的符号引用并调整地址。加载与链接是不同步骤。</li>
 <li>操作系统装入程序并建立进程的执行环境；处理器执行机器指令。</li>
-<li><code>gcc -E</code> 看预处理，<code>gcc -Og -S</code> 生成汇编，<code>gcc -c</code> 生成目标文件，<code>objdump -d</code> 反汇编。不同编译器版本和优化级别可能产生不同但等价的代码。</li>
+<li>想看头文件展开后的 C 文本，用 <code>gcc -E</code>。想读编译器生成的汇编，用 <code>gcc -Og -S</code>。要看目标文件中实际编码的指令，先用 <code>gcc -c</code> 生成目标文件，再用 <code>objdump -d</code> 反汇编。换编译器版本或优化选项后，同一段 C 可能对应不同指令。</li>
 <li>反汇编的一行通常包含：指令地址、机器码字节、助记符、操作数；标签和调试信息不是每条机器指令必须包含的内容。</li>
 </ul>
 <h2 id="section-10">处理器与内存<a class="anchor" href="#section-10" aria-label="链接到本节">#</a></h2>
@@ -212,7 +212,7 @@
 <p>能否分别说明编译、汇编、链接与加载做什么？为什么更高主频不能单独保证更快？为什么两个相同复杂度的矩阵遍历会有性能差异？为什么地址相同的位串能有完全不同的解释？</p>
 <hr />
 <h1>02 · 位、字节与整数</h1>
-<p>给定一串位，先确定宽度和类型，再判断它表示的数、转换结果与运算边界。</p>
+<p>同一串二进制位能表示哪些数？先读位宽和类型，再判断扩展、截断或移位会留下哪些位，以及运算结果是否超出范围。</p>
 <p>来源：第 2 讲 pp.3～68；小班第 2 讲；教材 §2.1～2.3。以下公式中的 w 是位宽，所有“模运算”都明确指无符号或固定位向量模型。</p>
 <h2 id="section-16">进制、字长与存储单位<a class="anchor" href="#section-16" aria-label="链接到本节">#</a></h2>
 <p>一个十六进制位恰好对应 4 个二进制位。十六进制便于压缩表示位串且保持位边界，十进制便于人的数量理解。<span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mn mathvariant="monospace">0</mn><mi mathvariant="monospace">x</mi><mi mathvariant="monospace">D</mi><mi mathvariant="monospace">A</mi></mrow><mo>=</mo><mo stretchy="false">(</mo><mn>11011010</mn><msub><mo stretchy="false">)</mo><mn>2</mn></msub><mo>=</mo><mn>218</mn></mrow><annotation encoding="application/x-tex">\mathtt{0xDA}=(11011010)_2=218</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6111em;"></span><span class="mord"><span class="mord mathtt">0xDA</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">11011010</span><span class="mclose"><span class="mclose">)</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">218</span></span></span></span></span>；8 位补码解释则是 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>218</mn><mo>−</mo><mn>256</mn><mo>=</mo><mo>−</mo><mn>38</mn></mrow><annotation encoding="application/x-tex">218-256=-38</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">218</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">256</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">−</span><span class="mord">38</span></span></span></span></span>。</p>
@@ -307,7 +307,7 @@
 <p>逻辑右移补 0；算术右移补原符号位；左移低位补 0，越出位宽的高位丢弃（位向量模型）。对位串 <code>10110100</code> 右移 2 位：逻辑结果 <code>00101101</code>，算术结果 <code>11101101</code>。</p>
 <ul>
 <li>C 无符号右移等价于向下取整除以 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mi>k</mi></msup></mrow><annotation encoding="application/x-tex">2^k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8491em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8491em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span></span></span></span></span></span></span></span></span>。</li>
-<li>本课程 x86/GCC 模型中负有符号数右移是算术右移：<code>-13 &gt;&gt; 2</code> 为 -4；<code>-13 / 4</code> 向零截断为 -3。</li>
+<li>先写出数学结果：−13 除以 4 等于 −3.25。C 整数除法向零取整，<code>-13 / 4</code> 得到 −3。在课程的 x86/GCC 环境中，负的有符号整数右移时补符号位，<code>-13 &gt;&gt; 2</code> 相当于把 −3.25 向下取整，得到 −4。</li>
 <li>C 中移位数为负或不小于<strong>提升后左操作数</strong>位宽是未定义行为；不能把 x86 对移位计数的硬件掩码当成 C 规则。</li>
 <li>C 有符号左移的条件比无符号更严格；做掩码优先用无符号。<code>1 &lt;&lt; 31</code> 与 <code>1u &lt;&lt; 31</code> 的语言含义不同。</li>
 <li>加减优先级高于移位：<code>x + y &lt;&lt; 2</code> 解析为 <code>(x+y)&lt;&lt;2</code>。比较、位运算混用时显式加括号，例如 <code>(x &amp; mask) == 0</code>。</li>
@@ -499,7 +499,7 @@
 <p>能从任意 w 位编码算出 B2U/B2T，并反向编码；能给出同位宽的 signed/unsigned 比较反例；能区分整数提升和截断；能解释负数除法的偏置；能写出同一对象的大端、小端字节序。教材作业：2.59（组合字节）、2.60（替换字节）、2.71（字节提取与符号扩展）。</p>
 <hr />
 <h1>03 · 浮点表示、舍入与运算</h1>
-<p>从符号、阶码和尾数还原数值，再用相邻可表示数判断舍入结果。</p>
+<p>给定一个浮点编码，怎样算出它的值？反过来，如果一个数恰好落在两个可表示数之间，又该选哪一个？</p>
 <p>来源：第 3 讲 pp.3～48；小班第 3 讲；教材 §2.4；2022、2023、2024 期中第二大题以及 2025 阶段卷第 4～6 题。</p>
 <h2 id="section-30">二进制小数与定点<a class="anchor" href="#section-30" aria-label="链接到本节">#</a></h2>
 <p><span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>1011.101</mn><msub><mo stretchy="false">)</mo><mn>2</mn></msub><mo>=</mo><mn>8</mn><mo>+</mo><mn>2</mn><mo>+</mo><mn>1</mn><mo>+</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mo>+</mo><mfrac><mn>1</mn><mn>8</mn></mfrac><mo>=</mo><mn>11.625</mn></mrow><annotation encoding="application/x-tex">(1011.101)_2=8+2+1+\frac12+\frac18=11.625</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">1011.101</span><span class="mclose"><span class="mclose">)</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1.1901em;vertical-align:-0.345em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8451em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">2</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.345em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1.1901em;vertical-align:-0.345em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8451em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">8</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.345em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">11.625</span></span></span></span></span>。有限二进制小数的最简分母只能含因子 2，所以 1/10 不能精确有限表示；1/8 可以。定点预先固定小数点位置，硬件和舍入容易控制、等间距，但固定总位数下动态范围有限。浮点通过指数移动小数点，范围大但间距不均匀。</p>
@@ -792,7 +792,7 @@
 <li>float → double 对有限值精确；double → float 可能舍入、上溢和下溢。</li>
 <li>浮点 → 整数向零截断；NaN、无穷或截断后超出目标范围，不能依赖可移植 C 给某个固定整数。</li>
 <li><code>(float)(double)x == (float)x</code> 对 32 位 int x 成立；整数先精确进入 double。</li>
-<li>三个 32 位整数转 double 后相加，中间精确和仍远小于 53 位精度极限，所以该特定域内加法结合律成立；这不证明任意 double 的结合律成立。</li>
+<li>先把三个 32 位有符号整数分别转换为 binary64，再以任意顺序相加。每个整数都能精确表示，两数的部分和与三数的总和也都落在 binary64 能逐个精确表示整数的范围内。因此两种括号顺序得到同一结果。换成任意浮点数时，中间一步就可能发生舍入。</li>
 <li>三个整数转 double 后相乘可能超过精度，结合律不保证成立；<code>dx/dx == dz/dz</code> 在某个原整数为零时可能失败。</li>
 </ul>
 <p>例：binary32 中 <code>(16777216.0f+1.0f)-16777216.0f</code> 为 0，因为 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>24</mn></msup></mrow><annotation encoding="application/x-tex">2^{24}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">24</span></span></span></span></span></span></span></span></span></span></span></span></span> 之后间距为 2，加 1 恰在中点，舍到偶数有效数。真实数学结果为 1。</p>
@@ -803,7 +803,7 @@
 <p>任选 k、n，能推导四个边界、相邻间距、NaN 数量和两种零；能把十六进制编码和内存字节分开；能处理跨规格化边界的舍入；能用输入范围证明某个表达式成立，而不是只背“浮点不满足结合律”。教材作业 2.86、2.87、2.89。</p>
 <hr />
 <h1>04 · 机器级编程基础</h1>
-<p>读一条汇编指令时，依次确定操作数宽度、有效地址和实际改写的位置。</p>
+<p>读一条汇编指令，先找出它从哪里取数、取几个字节，再算执行后哪个寄存器或内存位置会改变。</p>
 <p>来源：第 4 讲；第 5 讲 pp.2～8；小班第 4 讲；教材 §3.1～3.5。</p>
 <h2 id="section-44">历史与抽象层次<a class="anchor" href="#section-44" aria-label="链接到本节">#</a></h2>
 <p>x86 经 8086 的 16 位、80386 的 IA-32 32 位，发展到 x86-64；AMD64 是对 x86 的 64 位扩展，Intel 的 Itanium/IA-64 是不同路线，不能把 IA-64 当作 x86-64 的别名。历史兼容性解释了寄存器别名与多种指令形式。课件中 Coffee Lake 等参数是历史案例，不是 2026 年最新硬件。</p>
@@ -858,10 +858,10 @@
 </div>
 <p>省略的项按默认规则处理。</p>
 <p>Rb 是基址，Ri 是索引，D 是有符号位移。比例因子适合常见元素大小。<code>%rsp</code> 不能作为普通 SIB 索引寄存器。位移前不写 <code>$</code>。</p>
-<p>设 rdx=0x1000、rcx=3：<code>0x10(%rdx,%rcx,8)</code> 地址为 0x1028。</p>
+<p>沿用上面的寄存器初值：<code>%rdx=0x1000</code>，<code>%rcx=3</code>。下面两条带位移的指令算出同一个地址 <code>0x1028</code>。</p>
 <ul>
 <li><code>movq 0x10(%rdx,%rcx,8),%rax</code> 从该地址读 8 字节。</li>
-<li><code>leaq 0x10(%rdx,%rcx,8),%rax</code> 只把计算出的 0x1028 写入 rax，不访问该地址的内存，也不更新条件码。</li>
+<li>执行 <code>leaq 0x10(%rdx,%rcx,8),%rax</code> 后，<code>%rax</code> 中是地址 <code>0x1028</code>。即使题目没有给出该处的内存内容，也能算出结果。条件码保持原值。</li>
 <li><code>leaq (%rax,%rax,4),%rdx</code> 是乘 5 的整数计算；LEA 的输入无需一定是有效指针。</li>
 <li>RIP 相对寻址用于位置无关的代码和全局数据访问；以具体指令给出的 next RIP 与位移算地址。</li>
 </ul>
@@ -1067,7 +1067,7 @@
 <p>能检查任意 mov 是否有非法操作数组合；区分地址计算和解引用；追踪子寄存器写入；解释乘除的隐含寄存器；把复杂算式还原为 C，并保留类型/溢出的前提。教材作业 3.58、3.59。</p>
 <hr />
 <h1>05 · 条件码、分支、循环与 switch</h1>
-<p>从 cmp 的减法方向出发，结合有符号或无符号条件，还原分支、循环与 switch。</p>
+<p>一条条件跳转什么时候成立？先看 cmp 用谁减谁，再根据跳转指令选择有符号或无符号比较，最后顺着分支还原循环和 switch。</p>
 <p>来源：第 5 讲 pp.9～64；小班第 5 讲；教材 §3.6；2025 阶段卷第 10～14 题。</p>
 <h2 id="section-58">四个主要条件码<a class="anchor" href="#section-58" aria-label="链接到本节">#</a></h2>
 <p>CF：最高位的进位或减法借位，用于无符号判断。ZF：结果为零。SF：结果最高位为 1。OF：有符号溢出。PF 表示低字节中 1 的个数为偶数，浮点比较还会用它表达无序结果。</p>
@@ -1209,7 +1209,7 @@ done:
 <li>do-while：先执行 Body，再 Test，至少执行一次。</li>
 <li>while 跳到中间版本：入口先跳 Test，条件成立转 Body，Body 后回 Test。</li>
 <li>while guarded-do 版本：入口先否定条件检查，失败直接结束；成功后采用 do-while。</li>
-<li>for：Init → Test → Body → Update → Test；<code>continue</code> 应进入 Update，不能把它错误地直连 Test。</li>
+<li>一般的 <code>for</code> 循环只在开始时做一次初始化。每轮先检查条件，成立才执行循环体，再执行更新表达式并回到条件检查。循环体内遇到 <code>continue</code> 时，下一步是执行更新表达式。</li>
 </ul>
 <p>还原汇编时依次找初始化、循环体、测试、更新、出口、返回值。循环不一定有单独的“索引 i”，可能通过指针推进或移位掩码控制。</p>
 <pre><code class="language-c"><span class="tok-cm">/* unsigned 版本明确位级行为；限制 1&lt;=n&lt;=63 才保证推进 */</span>
@@ -1235,11 +1235,11 @@ done:
 <p>给任意 cmp 顺序，能选择正确的 signed/unsigned 条件；能解释 set 后为什么需要零扩展；能给出不适合 cmov 的具体例子；能从循环还原初值、终止条件和更新；能处理 switch 的默认分支、重复标签和穿透。教材作业 3.60、3.63。</p>
 <hr />
 <h1>06 · 过程调用、栈与 ABI</h1>
-<p>沿一次函数调用记录参数、返回地址、栈指针和寄存器的保存责任。</p>
+<p>调用前看参数放在哪里，刚进入函数时看栈上保存了哪个返回地址，返回时再看哪些寄存器必须恢复。用这三个时刻读懂一次函数调用。</p>
 <p>来源：第 6 讲 pp.4～75；小班第 6 讲；教材 §3.7；2025 阶段卷第 15～17 题。</p>
 <h2 id="section-67">调用要完成三件事<a class="anchor" href="#section-67" aria-label="链接到本节">#</a></h2>
-<p><strong>传递控制</strong>：保存返回位置并进入被调用者；<strong>传递数据</strong>：参数、返回值；<strong>管理存储</strong>：局部变量、跨调用保存值、栈帧分配与回收。ABI（应用二进制接口）规定不同编译模块如何在二进制层面配合，包括调用约定、类型大小/对齐、寄存器保存、对象文件与链接等。</p>
-<p>call/ret 的硬件行为来自 ISA；“第一个参数放 rdi”是 ABI 约定，不是 call 指令固有的强制功能。改变约定需要调用者、被调用者、库、编译器和调试/展开信息协同。</p>
+<p>函数调用要交代三件事：下一条从哪里执行，参数和返回值放在哪里，以及临时空间和寄存器由谁恢复。分开编译的两个函数也需要遵守同一套规则。ABI（应用二进制接口）约定了参数传递、寄存器保存、类型大小与对齐等细节。</p>
+<p><code>call</code> 保存返回地址并跳到目标函数，<code>ret</code> 取回地址并返回。至于第一个普通整数参数放在 <code>%rdi</code>，则是本章采用的 System V AMD64 调用约定。调用者按此约定放参数，被调用者才知道去哪里取。</p>
 <h3 id="section-68">在调用边界给栈地址贴标签<a class="anchor" href="#section-68" aria-label="链接到本节">#</a></h3>
 <p>假设按 System V AMD64 ABI 传递七个普通整数参数，调用者已放好参数，执行 <code>call</code> 前 <code>%rsp=0x110</code>，下一条指令地址为 <code>0x400649</code>。此时第七个参数从地址 <code>0x110</code> 开始。</p>
 <div class="table-scroll"><table>
@@ -1399,11 +1399,11 @@ done:
 <p>能逐条画出 call/push/pop/ret 前后的 rsp、返回地址和数据；能识别每个参数；能解释为什么用 rbx 保留指针；能区分栈帧数量与调用次数；能说明某个变量是否需要有地址。第 6 讲作业合并到第 7 讲。</p>
 <hr />
 <h1>07 · 数组、结构体、指针与浮点汇编</h1>
-<p>把数组下标和结构体字段换成字节偏移，再判断该地址上存的是值还是指针。</p>
+<p>给定数组首地址，怎样找到某行某列的元素？先看元素类型和每行大小，再算字节偏移。再看该位置存放的是元素本身，还是指向另一处数据的指针。</p>
 <p>来源：第 7 讲 pp.3～51（包括附加材料）；小班第 7 讲；教材 §3.8～3.9、§3.11；2025 阶段卷第 18～22 题。</p>
 <h2 id="section-78">一维数组与指针算术<a class="anchor" href="#section-78" aria-label="链接到本节">#</a></h2>
 <p>T A[N] 为 N 个连续 T 对象分配 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi><mo>⋅</mo><mi mathvariant="normal">sizeof</mi><mo>⁡</mo><mo stretchy="false">(</mo><mi>T</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">N\cdot\operatorname{sizeof}(T)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop"><span class="mord mathrm" style="margin-right:0.0778em;">sizeof</span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="mclose">)</span></span></span></span></span> 字节。<span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">addr</mi><mo>⁡</mo><mo stretchy="false">(</mo><mi>A</mi><mo stretchy="false">[</mo><mi>i</mi><mo stretchy="false">]</mo><mo stretchy="false">)</mo><mo>=</mo><mrow><mi mathvariant="normal">b</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">s</mi><mi mathvariant="normal">e</mi></mrow><mo>+</mo><mi>i</mi><mo>⋅</mo><mi mathvariant="normal">sizeof</mi><mo>⁡</mo><mo stretchy="false">(</mo><mi>T</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\operatorname{addr}(A[i])=\mathrm{base}+i\cdot\operatorname{sizeof}(T)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop"><span class="mord mathrm">addr</span></span><span class="mopen">(</span><span class="mord mathnormal">A</span><span class="mopen">[</span><span class="mord mathnormal">i</span><span class="mclose">])</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.7778em;vertical-align:-0.0833em;"></span><span class="mord"><span class="mord mathrm">base</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6595em;"></span><span class="mord mathnormal">i</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop"><span class="mord mathrm" style="margin-right:0.0778em;">sizeof</span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="mclose">)</span></span></span></span></span>，<code>A[i]=*(A+i)</code>。指针加 1 是增加一个所指对象的跨度，而不是一字节。</p>
-<p>同一数组中的指针相减得到元素个数（类型 ptrdiff_t），不是字节数；跨不相关对象相减不满足 C 的定义。可以形成末尾后一个指针用于比较或循环终止，但不能解引用它。</p>
+<p>若 p、q 都指向同一数组的元素，<code>q - p</code> 得到两者相隔的元素个数，结果类型为 <code>ptrdiff_t</code>。例如一个 int 占 4 字节时，相邻两个 int 的地址相差 4 字节，指针相减却得到 1。尾后指针也可参与同一数组内的差值计算和循环判断，但不能解引用。对无关对象的指针做减法，C 没有定义结果。</p>
 <p>数组对象不是指针变量。A 在很多表达式中退化为首元素指针，<code>sizeof(A)</code> 和 <code>&amp;A</code> 是重要例外；作为函数形参的 <code>int a[10]</code> 调整为指针参数，所以在函数内 sizeof(a) 是指针大小。</p>
 <h2 id="section-79">二维、变长与多级数组<a class="anchor" href="#section-79" aria-label="链接到本节">#</a></h2>
 <p>C 的 <code>T A[R][C]</code> 是 R 个“含 C 个 T 的数组”，行优先：</p>
@@ -1592,7 +1592,7 @@ t 在 8，u 在 32
 <p>能按类型一步步求 sizeof；能解释数组形参与对象的差异；能列结构体偏移表；能从汇编反推维度；能判断浮点指针和浮点值各在哪类寄存器；能解释 unordered。教材作业 3.66、3.67、3.68。</p>
 <hr />
 <h1>08 · 机器级进阶与内存安全</h1>
-<p>从对象的长度与生命周期判断访问是否合法，再理解内存布局和系统防护。</p>
+<p>判断一次指针访问是否合法，先看对象是否还存在，再看读写的字节是否落在对象范围内。这两步也能解释为什么越界有时不会立即报错。</p>
 <p>来源：2026-10-08 第 8 讲 <code>ICS08-machine-advanced-20261008.pdf</code>，共 53 页；教材 §3.9～3.10；2025 第一次阶段测验第 23～24 题。课件主线为 <strong>union、内存布局、缓冲区溢出及防护</strong>。下文用课件页码定位，并单列此前保留的指针与调试补充。</p>
 <h2 id="section-87">union 的分配与位重解释（pp.3～4）<a class="anchor" href="#section-87" aria-label="链接到本节">#</a></h2>
 <p>union 各成员从相同偏移开始，共享存储；总大小至少容纳最大成员，并按最严格成员对齐要求取整。struct 则依声明顺序为每个成员分配独立空间，中间和末尾可能有填充。</p>
@@ -1753,7 +1753,7 @@ t 在 8，u 在 32
 <p>假设 <code>struct Item { int a[2]; int count; };</code> 中 int 占 4 字节、按 4 字节对齐，结构体从地址 <code>0x1000</code> 开始。数组的两个元素从 <code>0x1000</code> 和 <code>0x1004</code> 开始，字段 count 从 <code>0x1008</code> 开始。</p>
 <ul>
 <li>可以形成指针 <code>item.a + 2</code> 表示数组的尾后位置，用它作为遍历的结束标志。</li>
-<li>求值 <code>item.a[2]</code> 会解引用尾后指针，违反数组对象的边界。即使在给定布局下地址数值与另一字段相同，也不能据此推导一个合法的 C 读取结果。需要该字段时直接访问 <code>item.count</code>。</li>
+<li><code>a</code> 只有两个元素，最后一个是 <code>item.a[1]</code>。读取 <code>item.a[2]</code> 就是从数组末尾之后取值，C 对这次读取没有定义。即使布局图显示下一个字段正好从这里开始，要取它的值也应写 <code>item.count</code>。</li>
 <li>接收有符号下标 i 的函数，应在访问前同时验证 <code>i &gt;= 0</code> 和 <code>i &lt; 2</code>。栈保护、页权限等机制各自检查特定条件，同一个合法页面里的越界仍须由代码约束。</li>
 </ul>
 <h2 id="section-94">字符串输入为什么容易越界（pp.21～22、41）<a class="anchor" href="#section-94" aria-label="链接到本节">#</a></h2>
@@ -1972,7 +1972,7 @@ t 在 8，u 在 32
 </ol>
 <hr />
 <h1>09 · Y86-64 指令集与逻辑设计</h1>
-<p>把指令字节解码为寄存器和立即数，推导执行后哪些机器状态会改变。</p>
+<p>给定一条 Y86-64 指令的字节，怎样推算执行结果？先认出操作和操作数，再写出寄存器、内存、条件码和 PC 中哪些会改变。</p>
 <p>依据第 9 讲 2026-10-15 课件全部 64 页和第 9 讲小班研讨单。先规定机器“应该做什么”，再用逻辑门、组合电路和存储元件实现它；<a href="10-sequential.html">第 10 章</a>进一步构造 SEQ。第 9、10 讲是第一次测验之后的新授内容。</p>
 <h2 id="section-106">本章先解决什么问题<a class="anchor" href="#section-106" aria-label="链接到本节">#</a></h2>
 <p><strong>一条指令如何变成硬件能处理的规则。</strong> 先读机器状态和指令编码，回答“指令执行后什么变了”；再读组合逻辑，回答“候选结果怎么计算”；最后读时序电路，回答“结果什么时候保存”。不要一开始同时背全部 opcode 和门电路。</p>
@@ -1985,7 +1985,7 @@ t 在 8，u 在 32
 <li><strong>微体系结构</strong>规定用什么数据通路、控制逻辑和时钟组织实现 ISA。同一 ISA 可以有不同实现。</li>
 <li><strong>Y86-64 的程序状态</strong>：15 个 64 位通用寄存器、<code>ZF/SF/OF</code>、PC、程序状态 Stat 和按字节编址的内存。没有 <code>%r15</code>，也没有这里可供 unsigned 条件使用的 CF。</li>
 <li><strong>内存与字</strong>：每个地址对应一个字节；64 位字占 8 字节，多字节常数、位移和数据按小端存储。指令的第一个字节本身由两个半字节组成，不把它们倒置。</li>
-<li><strong>PC</strong>：标识当前要执行的指令；顺序执行后更新到下一条。取指得到的 <code>valP</code> 是顺序后继地址，不保证最终 PC 就等于它。</li>
+<li><strong>PC</strong> 保存当前指令的地址。取指时，处理器把当前地址加上指令长度，得到顺序执行时的下一地址 <code>valP</code>。例如条件跳转不成立时选 <code>valP</code>，成立时选跳转目标。</li>
 </ul>
 <h3 id="section-109">寄存器编号与 RNONE<a class="anchor" href="#section-109" aria-label="链接到本节">#</a></h3>
 <div class="table-scroll"><table>
@@ -2498,7 +2498,7 @@ t 在 8，u 在 32
 <p>原始来源：本地第 9 讲课件 pp.1–64、第 9 讲研讨单 pp.1–2；工具与模型参见 <a href="https://csapp.cs.cmu.edu/3e/sim/README">CS:APP 作者的 Y86-64 模拟器资料</a> 与教材第 4 章。</p>
 <hr />
 <h1>10 · SEQ 顺序处理器与 HCL 控制</h1>
-<p>沿 SEQ 总图追踪一条指令的数据来源、选择信号、写回位置和下一 PC。</p>
+<p>在 SEQ 总图上跟一条指令走完一个周期。每遇到一个选择器，就找出有哪些输入、控制信号选了哪一个，以及结果送往哪里。</p>
 <p>依据第 10 讲 2026-10-19 课件全部 51 页及对应研讨单。<a href="09-isa-logic.html">第 09 章</a>规定 Y86 的行为，本章把每类指令拆成相同的六个逻辑阶段，再汇总成控制信号。<strong>SEQ 一条指令占一个长周期，六阶段不是六个时钟周期，也不是六级流水线。</strong></p>
 <h2 id="section-125">本章先解决什么问题<a class="anchor" href="#section-125" aria-label="链接到本节">#</a></h2>
 <p><strong>沿着一条 load 读懂整台 SEQ。</strong> 先在原始总图上找到 PC、指令内存、寄存器文件、ALU、数据内存，再读六阶段。每遇到一个信号，就记录它是“寄存器编号、数据值还是内存地址”，并追问谁产生它、谁使用它。</p>
@@ -2509,7 +2509,7 @@ t 在 8，u 在 32
 <h3 id="section-127">读图顺序与图形含义<a class="anchor" href="#section-127" aria-label="链接到本节">#</a></h3>
 <ul>
 <li><strong>第一遍，自下而上找部件</strong>：最底部 <code>PC</code> → 左下“指令内存”和右下“PC 增加” → 中下“寄存器文件” → 中部 <code>ALU A / ALU B / ALU fun.</code> 与 ALU → 上方“地址/数据/内存控制”及“数据内存” → 顶部“新 PC”。</li>
-<li><strong>第二遍，追右侧回路</strong>：ALU 的 <code>valE</code>、数据内存的 <code>valM</code> 经右侧长实线送回寄存器文件的 E/M 写端口；顶部“新 PC”的输出再沿最右侧绕回底部 PC。这些回路分别更新程序寄存器与下一条指令地址。</li>
+<li><strong>第二遍，沿右侧实线看结果送回哪里。</strong> ALU 算出的 <code>valE</code> 接寄存器文件的 E 写端口，数据内存读出的 <code>valM</code> 接 M 写端口。沿数据线能知道要写什么值，再沿 <code>dstE</code>、<code>dstM</code> 两条控制线看各自要写哪个寄存器。再单独看最右侧那条线：它把顶部选出的新地址送回底部 PC，供下一周期取指。</li>
 <li><strong>矩形与圆角框</strong>：蓝色部件包含指令内存、数据内存、寄存器文件、ALU、CC 等；灰色圆角框负责选择或产生控制，例如 <code>srcA/srcB/dstE/dstM</code>、“地址”“数据”“内存控制”和“新 PC”。某部件是否保存状态要结合功能判断，ALU 是组合电路，CC 才保存条件码。</li>
 <li><strong>圆圈只是信号名</strong>：<code>valA</code>、<code>valB</code>、<code>valE</code>、<code>Cnd</code>、<code>Stat</code> 等圆圈用于标识线路，不表示该处另有一级寄存器。不要把圆圈数目当作时钟周期数。</li>
 <li><strong>实线与虚线</strong>：原图实线传递数据、地址或寄存器编号；虚线主要表达控制关系，例如 Cnd 控制目的选择与 PC 选择。注意寄存器编号也是一组线路上的编码，不是寄存器数据本身。交叉是否相连看分支点与线路走向，不能把所有交叉都连起来。</li>
@@ -3126,7 +3126,7 @@ t 在 8，u 在 32
 <p>来源：本地第 10 讲课件 pp.1–51、第 10 讲小班研讨单；HCL 常量名与六阶段约定以教材第 4 章的 SEQ 模型为准。</p>
 <hr />
 <h1>11 · PIPE 流水线与冒险控制</h1>
-<p>沿时钟周期追踪指令，判断一个值何时产生、何时被需要，以及何时必须停顿。</p>
+<p>前一条指令算出的值，后一条最迟何时要用？把这两个时刻标在流水线图上，就能判断能否直接转送结果，还是需要停一个周期。</p>
 <p>依据第 11 讲 2026-10-22 课件全部 68 页与第 11 讲研讨单。先掌握<a href="10-sequential.html">第 10 章 SEQ</a>的指令语义与六阶段操作，再把不同指令的阶段重叠。这里讨论基础 Y86-64、顺序发射和顺序写回的五级 PIPE；所有寄存器名称保留 <code>%</code> 前缀。</p>
 <h2 id="section-153">本章先解决什么问题<a class="anchor" href="#section-153" aria-label="链接到本节">#</a></h2>
 <p><strong>先看时间表，再理解前递和暂停。</strong> 先掌握“同一周期各级是不同指令”，再处理数据相关。判断冒险时只问两个时间：生产者何时得到真正的值，消费者最迟何时必须用到它。最后再学习分支与 ret 的取指恢复。</p>
@@ -3138,8 +3138,8 @@ t 在 8，u 在 32
 <ul>
 <li><strong>从下往上找 F、D、E、M、W</strong>：五根横贯图面的条框是流水线寄存器，里面的小格是它们保存的字段；有些蓝色空白只是排版留白，不表示另有未命名数据。</li>
 <li><strong>F 条框</strong>保存 <code>predPC</code>。它上方的 <code>Select PC</code> 决定当前取指地址 <code>f_pc</code>，送“指令内存”和“PC 增加”；<code>Predict PC</code> 根据当前指令预测下一地址，再绕回 F 条框输入。</li>
-<li><strong>D 条框上方是译码级</strong>：从 <code>icode/ifun/rA/rB/valC/valP</code> 出发，编号控制框选择读写寄存器编号，寄存器文件读出原值，<code>Sel+Fwd A</code> 和 <code>Fwd B</code> 选择真正送入 E 的数据。</li>
-<li><strong>E 条框上方是执行级</strong>：<code>ALU A/ALU B/ALU fun.</code> 组织当前 E 指令的操作数与运算；CC 与条件逻辑产生 <code>e_Cnd</code>，右侧小 <code>dstE</code> 框据此修正条件传送的目的。</li>
+<li><strong>D 条框上方是译码级。</strong> 先看寄存器编号：控制电路根据指令类型和寄存器字段，选出要读和要写的寄存器。再看数值：寄存器文件给出已保存的值，两个前递选择器还会检查后续流水级是否已有更新的结果，最后选出送往 E 的操作数。图中这两个选择器标为 <code>Sel+Fwd A</code> 和 <code>Fwd B</code>。</li>
+<li><strong>E 条框上方是执行级</strong>：<code>ALU A/ALU B/ALU fun.</code> 组织当前 E 指令的操作数与运算；CC 与条件逻辑产生 <code>e_Cnd</code>，右侧的目的寄存器选择器检查这个条件。对条件传送，条件成立就保留目的寄存器 rB，条件不成立就输出 RNONE（0xF），让这条指令跳过寄存器写回。</li>
 <li><strong>M 条框上方是访存级</strong>：<code>Addr</code> 选择地址，“Mem. control”产生读写控制，数据内存读出 <code>m_valM</code>；M 中 <code>valA</code> 提供 store/push/call 的写数据，或分支恢复所需地址。</li>
 <li><strong>W 条框之后是写回级</strong>：<code>W_valE/W_valM</code> 和目的编号送回图中下部的寄存器文件。W 级的物理写端口画在 D 附近，因为读写共用同一个寄存器堆，不表示 W 指令又退回 D。</li>
 <li><strong>同一周期的视角</strong>：D/E/M/W 横条中的字段属于不同年龄的指令；沿一根向上的线看“下一时钟沿会交给谁”，沿右侧反馈线看“本周期哪个后级结果可提供给前面”。</li>
@@ -3933,7 +3933,7 @@ L=kT_{clk},\qquad Q_{ideal}=\frac1{T_{clk}}.</annotation></semantics></math></sp
 <p>来源：第 11 讲课件 pp.1–68、第 11 讲小班研讨单；控制表达式另与本地 CS:APP 官方模拟器 <code>pipe-std.hcl</code> 核对。硬件产品与更复杂的乱序处理器不是本讲 PIPE 模型的默认假设。</p>
 <hr />
 <h1>12 · 存储技术、局部性与存储层次</h1>
-<p>从一趟数据读取的等待和传输时间出发，比较存储器件与访问顺序。</p>
+<p>读取一批数据要等多久？把开始传输前的等待和传输数据所花的时间分开算，再比较顺序访问与跳着访问的代价。</p>
 <p>依据第 12 讲 2026-10-26 课件全部 70 页及对应研讨单，覆盖 CPU 读写事务、RAM/ROM、DRAM 组织、机械硬盘、SSD、局部性、存储层次和缓存基本概念。本章先建立概念与计算模型；详细 Cache 地址划分、组相联线路、写策略和矩阵分块见<a href="13-cache-memories.html">第13章</a>，程序优化与依赖链见<a href="14-optimization.html">第14章</a>。</p>
 <h2 id="section-180">本章先解决什么问题<a class="anchor" href="#section-180" aria-label="链接到本节">#</a></h2>
 <p><strong>先理解一次访问，再比较不同存储器。</strong> 本章不是器件名词表。先明确 CPU 要提供地址并等待数据，再比较不同器件如何保存、传输数据；最后从程序的地址序列推导为什么需要存储层次。</p>
@@ -3942,9 +3942,9 @@ L=kT_{clk},\qquad Q_{ideal}=\frac1{T_{clk}}.</annotation></semantics></math></sp
 <p>从空缓存开始，设每块 16 字节、直接映射共 4 行。依次读取地址 <code>0x00 → 0x40 → 0x00</code>，对应块号 0、4、0，组号都是块号模 4，即 0。前两次是各块首次出现，分别算冷缺失。第二次装入块 4 挤走了块 0，所以第三次仍缺失。相同容量采用两路、两组时，两块虽仍映到组 0，却可同时保留，第三次命中。这个对照解释了第三次为何属于冲突缺失。</p>
 <h2 id="section-182">CPU 如何读写内存：地址、数据和控制分开<a class="anchor" href="#section-182" aria-label="链接到本节">#</a></h2>
 <ul>
-<li><strong>总线 bus</strong>：一组承载地址、数据与控制信号的连接。共享总线还须规定哪个部件何时驱动数据、何时采样，避免多个设备同时冲突驱动。</li>
+<li><strong>总线</strong>用一组线路传递地址、数据和控制信号。几个设备共用线路时，协议规定何时由哪个设备发送，接收方在哪一刻读取线路上的值。这样两个发送方就不会同时往同一组线上写不同的数据。</li>
 <li><strong>课件传统结构</strong>：CPU 的寄存器堆/ALU 通过总线接口接系统总线，再经 I/O bridge 接内存总线与主存。它是解释事务的逻辑模型，实际处理器可能把内存控制器集成在芯片内。</li>
-<li><strong>读事务 load</strong>：CPU 产生地址 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi></mrow><annotation encoding="application/x-tex">A</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal">A</span></span></span></span></span> 并发读请求；主存取得 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi><mo stretchy="false">[</mo><mi>A</mi><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">M[A]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">M</span><span class="mopen">[</span><span class="mord mathnormal">A</span><span class="mclose">]</span></span></span></span></span> 并把数据 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi></mrow><annotation encoding="application/x-tex">x</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord mathnormal">x</span></span></span></span></span> 送回；CPU 将返回数据写入目标寄存器。例如 <code>movq A,%rax</code> 的目标是 <code>%rax</code>。</li>
+<li><strong>读事务 load</strong>：CPU 产生地址 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi></mrow><annotation encoding="application/x-tex">A</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal">A</span></span></span></span></span> 并发读请求；主存读出 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi><mo stretchy="false">[</mo><mi>A</mi><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">M[A]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">M</span><span class="mopen">[</span><span class="mord mathnormal">A</span><span class="mclose">]</span></span></span></span></span>，通过总线把数据 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi></mrow><annotation encoding="application/x-tex">x</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord mathnormal">x</span></span></span></span></span> 送回 CPU。本次总线读取到此完成。接下来，CPU 把收到的值写入指令指定的寄存器。例如 <code>movq A,%rax</code> 的目标是 <code>%rax</code>。</li>
 <li><strong>写事务 store</strong>：CPU 给出地址 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi></mrow><annotation encoding="application/x-tex">A</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal">A</span></span></span></span></span> 和写请求，再给出源数据 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>y</mi></mrow><annotation encoding="application/x-tex">y</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span></span></span></span></span>；主存在控制协议要求的时刻执行 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi><mo stretchy="false">[</mo><mi>A</mi><mo stretchy="false">]</mo><mo>←</mo><mi>y</mi></mrow><annotation encoding="application/x-tex">M[A]\leftarrow y</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">M</span><span class="mopen">[</span><span class="mord mathnormal">A</span><span class="mclose">]</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">←</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span></span></span></span></span>。例如 <code>movq %rax,A</code> 不把地址 A 当作待存数据。</li>
 <li><strong>方向</strong>：读时地址 CPU→内存、数据内存→CPU；写时地址与数据均 CPU→内存。地址与数据可以使用不同线路，也可能按协议分时复用，不能只看动画中一根箭头推断物理电线数量。</li>
 <li><strong>一次事务与一条指令</strong>：一条指令的地址计算、缓存查询、主存访问和寄存器更新有各自时序；不能把“CPU 执行 load”理解为必然每次走到 DRAM。</li>
@@ -4310,7 +4310,7 @@ T_{sector}=\frac{60}{vs}\ \mathrm{s},</annotation></semantics></math></span><spa
 <p>来源：第 12 讲课件 pp.1–70、第 12 讲小班研讨单、本地教材第 6 章。稳定原理与历史示例、产品规格和课件勘误分别说明；公开页面不附原始课堂 PDF。</p>
 <hr />
 <h1>13 · Cache 组织、访问与局部性优化</h1>
-<p>把访问地址拆为标记、组号和块内偏移，逐次推演缓存命中、替换与写回。</p>
+<p>给定一串访存地址，先算每个地址落在哪一组，再看这一组是否已经保存所需的块。读写顺序决定哪些块会被替换、哪些修改要写回。</p>
 <p>依据第 13 讲 2026-10-29 课件全部 65 页及第 13 讲研讨单。<a href="12-memory-hierarchy.html">第 12 章</a>解释为什么要用缓存；本章进一步回答“一个地址去查哪一组、怎样判断命中、读写缺失怎么办，以及代码为什么会影响命中率”。下文先给定义，再按地址和访问序列推导，最后讨论存储山与矩阵分块。</p>
 <h2 id="section-205">本章先解决什么问题<a class="anchor" href="#section-205" aria-label="链接到本节">#</a></h2>
 <p><strong>把地址翻译成一张可以逐行更新的表。</strong> 先分清块、行、组，再分解地址；随后跟踪每次访问如何改变有效位、标记、LRU 和脏位。矩阵题最后再做，它只是把程序产生的地址序列交给同一套缓存规则。</p>
@@ -4318,7 +4318,7 @@ T_{sector}=\frac{60}{vs}\ \mathrm{s},</annotation></semantics></math></span><spa
 <h2 id="section-206">Cache 在 CPU 与主存之间做什么<a class="anchor" href="#section-206" aria-label="链接到本节">#</a></h2>
 <ul>
 <li><strong>Cache</strong> 是通常由 SRAM 构成、硬件自动管理的快速存储。CPU 请求指令或数据时先查相应缓存；命中就由这一层提供，缺失则向下一级请求，不能把每条 load 都等同于一次 DRAM 访问。</li>
-<li><strong>多层查找</strong>：L1 miss 后可能在 L2 命中；L2 miss 后可能在 L3 命中；只有相应下层也未命中，才继续到主存。每层都有自己的命中、缺失与传输单位。</li>
+<li>CPU 在 L1 找不到所需的块，就向 L2 请求。若 L2 有这一块，可由 L2 提供。若 L2 也没有，则继续向 L3 等下一级查找，最后才可能需要访问主存。每一级都以自己的块大小判定所需数据是否在这一层。统计缺失率时，要先说清统计的是哪一级。</li>
 <li><strong>时间局部性</strong>让已装入的块再被访问；<strong>空间局部性</strong>让同一个块中的相邻字节被访问。这两点分别对应“保留可重用数据”与“按整块取回数据”。</li>
 <li><strong>读事务</strong>仍需地址、数据和控制，只是命中时无需把请求一路送到主存。<strong>写事务</strong>还要考虑上层与下层副本如何保持正确，具体由写策略决定。</li>
 </ul>
@@ -4838,7 +4838,7 @@ T&amp;=\left\lfloor q/S\right\rfloor &amp;&amp;\text{tag}.
 <p>来源：第13讲课件 pp.1–65、第13讲小班研讨单；公式及 trace 用本节明确的模型独立核验，示例与图解为本手册整理，不公开上传原始课件 PDF。</p>
 <hr />
 <h1>14 · 程序优化、依赖链与指令级并行</h1>
-<p>先判断改写是否保留程序含义，再从每元素周期数和依赖链解释加速的条件。</p>
+<p>两段循环算出的结果一定相同吗？确认改写保留原程序的行为后，再用每处理一个元素所需的周期数解释快慢。</p>
 <p>依据第14讲 2026-11-02 课件全部69页、第14讲研讨单，并补充教材 combine1～4 的分步说明。主线是：先保持语义正确，再减少重复工作和访存，最后通过数据依赖图判断怎样利用执行部件的并行能力。第13章解决“数据怎么更快取到”，本章继续解决“取到之后怎样更快算完”。</p>
 <h2 id="section-230">本章先解决什么问题<a class="anchor" href="#section-230" aria-label="链接到本节">#</a></h2>
 <p><strong>先证明不改结果，再找真正的速度限制。</strong> 前半章解决“哪些重复工作可以删”；后半章解决“剩下的工作能否同时做”。遇到优化题，先检查类型、别名和副作用，再比较依赖链与执行资源，最后才计算 CPE。</p>
@@ -4848,7 +4848,7 @@ T&amp;=\left\lfloor q/S\right\rfloor &amp;&amp;\text{tag}.
 <li><strong>渐近复杂度</strong>描述规模增加时的增长趋势；同为 O(n) 的程序仍可能因函数调用、缓存行为和依赖链而相差很大。先选合适算法，再优化热点常数，避免把低效算法仅仅写得更复杂。</li>
 <li><strong>分层优化</strong>：算法与数据表示 → 过程接口 → 循环结构 → 指令与执行资源。测量最内层热点，而不是凭源代码行数判断。</li>
 <li><strong>编译器常做的事</strong>：寄存器分配、指令选择/调度、死代码删除、常量传播、公共表达式与循环优化。能否做具体变换取决于是否可证明合法，以及目标机器/编译选项。</li>
-<li><strong>根本约束</strong>：保留语言要求的可观察行为。指针重叠、函数副作用、浮点舍入、volatile/原子访问等都可能限制重排。</li>
+<li>判断一次改写是否合法，可以问：有没有一种合法输入，使程序的输出或必须执行的读写发生变化？例如两个指针指向同一位置时，提前一次写入就可能改变稍后读到的值。函数的外部效果、浮点舍入，以及对 volatile 或原子对象的访问，也需要逐项核对。</li>
 <li><strong>正确性边界</strong>：无符号算术按模 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mi>w</mi></msup></mrow><annotation encoding="application/x-tex">2^w</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6644em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6644em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0269em;">w</span></span></span></span></span></span></span></span></span></span></span></span> 定义；有符号整数溢出在 C 中不是可移植回绕；浮点运算不是实数运算。后文涉及重结合时会明确这些条件。</li>
 </ul>
 <h2 id="section-232">Code motion：循环不变量提到外面<a class="anchor" href="#section-232" aria-label="链接到本节">#</a></h2>
@@ -5158,7 +5158,7 @@ T&amp;=\left\lfloor q/S\right\rfloor &amp;&amp;\text{tag}.
 <p>来源：第14讲课件 pp.1–69、第14讲研讨单、教材第5章 combine1～4 与指定内积题；实际汇编由随页提供的源码在本机生成，硬件性能表以课件历史机器为背景。</p>
 <hr />
 <h1>15 · 链接、目标文件与库</h1>
-<p>跟随一次跨文件调用，找出哪个定义满足引用，以及链接器要改写哪些字节。</p>
+<p>一个源文件调用了另一个文件里的函数。编译时还不知道函数的最终地址，链接器如何找到它，并把调用指令补完整？</p>
 <p>依据 2026-11-05 第 15 讲全部 65 页课件及本讲研讨单。主线是：源文件分别翻译为目标文件，链接器确定“名字指谁”，再修正“地址填什么”；程序装入后还可以动态装入库。练习见<a href="15-quiz02.html">第二次测验</a>，研讨与作业路线见<a href="13-seminars.html">附录 C</a>。</p>
 <h2 id="section-255">本章先解决什么问题<a class="anchor" href="#section-255" aria-label="链接到本节">#</a></h2>
 <p><strong>把“找名字”和“填地址”分成两遍。</strong> 先读编译链和 ELF，知道链接器拿到哪些材料；再判断每个名字在哪里定义；最后计算引用要填入的地址。库搜索和动态链接只是把“定义从哪里来、何时确定”进一步展开。</p>
@@ -5170,7 +5170,7 @@ T&amp;=\left\lfloor q/S\right\rfloor &amp;&amp;\text{tag}.
 <li><strong>编译</strong>：进行语法、类型检查和优化，将 C 翻译成汇编 <code>.s</code>。</li>
 <li><strong>汇编</strong>：将汇编翻译为机器指令和数据，产生可重定位目标文件 <code>.o</code>；同时输出符号表与尚未确定引用的重定位记录。</li>
 <li><strong>链接</strong>：组合多个目标文件，进行符号解析、布局和重定位，产生可执行文件或共享对象。</li>
-<li><strong>加载</strong>：建立进程地址空间并映射程序及依赖库；动态链接器完成所需动态重定位，再经启动代码进入程序。链接器和加载器不是同一个概念。</li>
+<li>启动程序时，系统先为代码和数据建立内存映射。若程序使用动态链接，动态链接器会装入所需共享库并处理相应的地址引用，部分函数地址也可推迟到首次调用时解析。随后启动代码准备好运行环境并调用 main。</li>
 <li><strong>GCC driver</strong>：<code>gcc</code> 是驱动程序，根据选项调用预处理器、编译器、汇编器与链接器；<code>gcc -c</code> 停在目标文件，尚未完成最终链接。</li>
 </ul>
 <div class="table-scroll"><table>
@@ -5543,7 +5543,7 @@ T&amp;=\left\lfloor q/S\right\rfloor &amp;&amp;\text{tag}.
 </ul>
 <hr />
 <h1>16 · 异常控制流与进程</h1>
-<p>在 fork 处分开父子路径，结合异常、等待与程序替换判断哪些执行顺序可能出现。</p>
+<p>程序执行 fork 后，父子进程各从哪里继续？画出两条执行路径，再用等待、退出和程序替换的规则判断哪些输出顺序可能出现。</p>
 <p>依据 2026-11-09 第 16 讲全部 62 页课件及本讲研讨单。主线是：系统事件使 CPU 进入内核；内核维护进程并切换上下文；程序通过 <code>fork</code>、<code>exit</code>、<code>wait/waitpid</code>、<code>execve</code> 创建、结束、回收和替换进程映像。信号与非局部跳转本讲只建立位置关系，详细机制留待后续资料。</p>
 <h2 id="section-272">本章先解决什么问题<a class="anchor" href="#section-272" aria-label="链接到本节">#</a></h2>
 <p><strong>先画一条进程路径，再在 fork 处分叉。</strong> 先理解异常如何交给内核，再区分程序、进程和上下文。进入进程题后，按 fork 分支、每条路径的变量、输出先后、wait 约束、exec 是否返回的顺序分析，不靠记住某一次运行输出。</p>
@@ -5551,8 +5551,8 @@ T&amp;=\left\lfloor q/S\right\rfloor &amp;&amp;\text{tag}.
 <h2 id="section-273">正常控制流与异常控制流<a class="anchor" href="#section-273" aria-label="链接到本节">#</a></h2>
 <ul>
 <li><strong>控制流</strong> 是处理器执行的指令地址序列；顺序执行、条件分支、过程调用和返回，都是当前程序指令语义规定的正常控制转移。</li>
-<li><strong>异常控制流（ECF）</strong> 用来响应仅靠当前用户程序的普通分支无法处理的系统事件，例如时钟到期、设备完成 I/O、缺页、非法运算。</li>
-<li>硬件异常把控制交给内核处理程序；更高层还包括进程上下文切换、信号处理、<code>setjmp/longjmp</code>。这些机制处在不同层次，不能把“异常”等同于某个语言的 <code>throw</code>。</li>
+<li>时钟到期、设备完成 I/O 或一条指令触发缺页时，CPU 可以转去执行相应的处理程序。这样的事件改变了原程序的执行路径，属于<strong>异常控制流（ECF）</strong>。</li>
+<li>发生硬件异常时，CPU 转去执行内核的处理程序。若内核决定让另一个进程运行，这一步称为上下文切换。用户程序还可能因信号转入处理函数，或用 <code>longjmp</code> 回到 <code>setjmp</code> 保存的位置。读题时先辨认谁接过了控制权。</li>
 <li><code>call</code> 调用普通函数通常不改变权限级；系统调用要进入内核执行受保护操作。普通跳转虽也改变 PC，但不因此成为 ECF。</li>
 </ul>
 <h2 id="section-274">异常入口、异常表与返回<a class="anchor" href="#section-274" aria-label="链接到本节">#</a></h2>
@@ -5884,13 +5884,13 @@ T&amp;=\left\lfloor q/S\right\rfloor &amp;&amp;\text{tag}.
 </ul>
 <hr />
 <h1>17 · 信号与非局部跳转</h1>
-<p>从后台作业的退出通知出发，分析信号合并、作业表的更新次序与可靠等待。</p>
+<p>后台子进程可能在 Shell 登记它之前就退出。沿着这次退出通知，看 Shell 如何安排登记、等待和回收的顺序。</p>
 <p>依据本地 <code>ICS17-ECF2-20251113.pdf</code> 全部 72 页整理。该文件名及首页标注 2025-11-13，按用户提供的第 17 讲使用，保留原日期以便回查。先读<a href="16-ecf-processes.html">第 16 讲的进程与等待</a>，再看本章如何让进程及时回应外部事件。</p>
 <h2 id="section-295">先把本章的问题连起来<a class="anchor" href="#section-295" aria-label="链接到本节">#</a></h2>
 <ul>
 <li>Shell 启动一个后台程序后，需要继续接收用户命令，不能一直停在 <code>waitpid</code> 等它结束。</li>
 <li>但子进程结束后又必须被回收。<strong>信号</strong> 就是内核送来的事件通知：告诉 Shell“子进程状态可能变了，请检查”。</li>
-<li>通知可能插入主程序执行的任意合适位置，因此接下来必须解决三个问题：处理函数能做什么、怎样保护共享变量、怎样等待而不漏掉通知。</li>
+<li>Shell 正在更新作业表时，信号处理函数就可能开始执行。若两处代码都修改这张表，先后次序就会影响结果。下面先看处理函数里可以做哪些事，再看 Shell 该在何时屏蔽信号、何时解除屏蔽并等待。</li>
 <li>最后学习 <code>setjmp/longjmp</code>：它不通知事件，而是在同一个进程中跨过多层函数调用，回到提前保存的位置。</li>
 </ul>
 <h2 id="section-296">Shell 怎样运行一条命令<a class="anchor" href="#section-296" aria-label="链接到本节">#</a></h2>
@@ -6231,7 +6231,7 @@ T&amp;=\left\lfloor q/S\right\rfloor &amp;&amp;\text{tag}.
 <p>主体对应课件 pp.5–20（Shell）、23–48（信号）、49–63（安全与同步）、65–72（非局部跳转）。平台差异及标准／实时信号边界参考 <a href="https://man7.org/linux/man-pages/man7/signal.7.html">Linux signal(7)</a>。课件的教学模型与实际接口限制在相关段落分开说明。</p>
 <hr />
 <h1>18 · 系统级 I/O：文件、共享与缓冲</h1>
-<p>用文件内容、内核偏移和用户缓冲三份记录，推导读写、重定向与 fork 的结果。</p>
+<p>两个描述符读同一文件，下一次会读到哪个字节？先找出它们是否共用一个读写位置，再检查程序的缓冲区里是否还有未取走的数据。</p>
 <p>依据 2026-11-19 第 18 讲全部 60 页课件及本讲研讨单整理。本章的主线是：文件里存着字节，程序用一个整数找到打开的文件，内核记录读到哪里，库再用缓冲区减少进入内核的次数。</p>
 <h2 id="section-318">先分清三层接口<a class="anchor" href="#section-318" aria-label="链接到本节">#</a></h2>
 <div class="table-scroll"><table>
@@ -6266,7 +6266,7 @@ T&amp;=\left\lfloor q/S\right\rfloor &amp;&amp;\text{tag}.
 </table></div>
 <ul>
 <li>标准 I/O 与 RIO 都建立在 Unix I/O 之上；它们是两套上层接口，不是三种不同的磁盘。</li>
-<li><code>read</code> 返回已经读到的字节数，<code>fread</code> 返回完整元素数，<code>fgets</code> 返回指针，不能把所有接口的返回值都当成“读到多少字节”。</li>
+<li>看返回值前先认接口。<code>read</code> 成功时返回字节数。<code>fread</code> 返回完整元素数，例如读到 3 个 4 字节元素，返回 3。<code>fgets</code> 成功时返回传入的缓冲区指针。</li>
 <li>“没有用户态缓冲”不等于绕过内核缓存，也不等于每次直接访问磁盘。</li>
 </ul>
 <h2 id="section-319">文件、类型、目录和路径<a class="anchor" href="#section-319" aria-label="链接到本节">#</a></h2>
@@ -6532,11 +6532,11 @@ T&amp;=\left\lfloor q/S\right\rfloor &amp;&amp;\text{tag}.
 </ul>
 <hr />
 <h1>19 · 虚拟内存：从地址到物理页</h1>
-<p>把虚拟地址拆成页号和偏移，分别判断地址转换、页面驻留和数据访问。</p>
+<p>程序给出一个地址，处理器怎样找到那个字节？先查虚拟页对应哪个物理页。若页面尚未装入，再看内核如何准备它并重试原指令。</p>
 <p>依据 2026-11-23 第 19 讲全部 48 页及研讨单整理。先理解程序为什么不直接使用物理地址，再学习页表、缺页、TLB 和多级页表。下一讲用具体数值走完地址转换，并解释 Linux 怎样创建和共享内存。</p>
 <h2 id="section-345">为什么两个程序能使用相同的地址<a class="anchor" href="#section-345" aria-label="链接到本节">#</a></h2>
 <ul>
-<li>程序里看到的地址是<strong>虚拟地址</strong>；内存条中数据所在的位置用<strong>物理地址</strong> 表示。中间有一套由操作系统维护、硬件使用的对应关系。</li>
+<li>程序用虚拟地址指定要访问的位置。操作系统把虚拟页和物理页的对应关系记在页表里，硬件据此换算出物理地址，再去取数据。</li>
 <li>进程 A 的地址 <code>0x1000</code> 可以对应物理位置甲，进程 B 的同一数值可以对应位置乙。因此相同虚拟地址不说明两个进程在操作同一份数据。</li>
 <li>也可以主动让不同进程的某些地址对应同一物理页，例如共享只读程序代码。是否共享取决于映射，不取决于数字看起来相不相同。</li>
 <li>这解决三个问题：内存不必一次容纳程序全部页面；每个进程容易获得连续的地址范围；一个进程不能随意访问另一个进程或内核的内存。</li>
@@ -6765,11 +6765,11 @@ T&amp;=\left\lfloor q/S\right\rfloor &amp;&amp;\text{tag}.
 </ul>
 <hr />
 <h1>20 · 虚拟内存系统与内存映射</h1>
-<p>走完一次查 TLB、页表与缓存的计算，再用映射权限解释缺页和写时复制。</p>
+<p>用同一个地址依次查地址映射和实际数据，再看两个进程最初共享一页内存时，其中一方第一次写入会发生什么。</p>
 <p>依据 2026-11-26 第 20 讲全部 61 页整理，包括最后的实验补充。本章先把第 19 讲的公式放进实际数值，再解释页表、Linux 内存区域、写时复制和 <code>mmap</code> 如何共同工作。</p>
 <h2 id="section-370">先回答上一讲留下的四个问题<a class="anchor" href="#section-370" aria-label="链接到本节">#</a></h2>
 <ul>
-<li><strong>页表也要读内存，会不会很慢？</strong> 页表项可被普通缓存缓存；TLB 直接保存常用转换结果，命中时不必重新逐级读页表。</li>
+<li><strong>查页表要等多久？</strong> 页表项也能留在普通缓存里，查表时可能直接命中。还有一条更短的路径：如果 TLB 已记住这个虚拟页的转换结果，处理器就可以直接得到物理页号。</li>
 <li><strong>TLB 未命中是不是去磁盘？</strong> 先查内存中的页表；只要页已经驻留，通常不需要准备新页面。数据的 Cache 是否命中还要另判断。</li>
 <li><strong>地址范围那么大，页表放得下吗？</strong> 多级表只为用到的范围建立必要下层表，省去大段空白地址对应的完整数组。</li>
 <li><strong>换进程后旧 TLB 会不会用错？</strong> 切换地址空间时需要失效相关条目，或者利用地址空间标识区分。ASID/PCID 是硬件使用的标识概念，不必等于操作系统显示的 PID；不能只靠虚拟页号识别所有进程。</li>
@@ -7142,7 +7142,7 @@ T&amp;=\left\lfloor q/S\right\rfloor &amp;&amp;\text{tag}.
 </ul>
 <hr />
 <h1>21 · 动态内存分配</h1>
-<p>跟踪一笔堆空间申请，从对齐、选块、拆分到释放合并，再判断哪些对象可以回收。</p>
+<p>申请 17 字节，为什么堆上可能占用 48 字节？沿着这次申请算出块头、块尾与填充的大小，再看释放后哪些空闲块能合并。</p>
 <p>假设要读入一张成绩表，直到运行时才知道有多少行。程序向分配器申请能放下这些行的一段连续虚拟地址，用完后交回。上一讲的页表解决一页数据放在哪里，本讲解决同一页里的几十个小对象怎样分空间。以下推导采用课件的 8 字节字、16 字节对齐模型。</p>
 <h2 id="section-394">程序如何申请、扩容和释放<a class="anchor" href="#section-394" aria-label="链接到本节">#</a></h2>
 <div class="table-scroll"><table>
@@ -7180,7 +7180,8 @@ T&amp;=\left\lfloor q/S\right\rfloor &amp;&amp;\text{tag}.
 <h2 id="section-395">如何衡量一种分配方案<a class="anchor" href="#section-395" aria-label="链接到本节">#</a></h2>
 <ul>
 <li><strong>吞吐量</strong> 按单位时间完成的请求数计算。10 秒完成 5000 次分配和 5000 次释放，吞吐量是每秒 1000 次。</li>
-<li>记第 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi></mrow><annotation encoding="application/x-tex">k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span></span></span></span></span> 次操作后仍在使用的申请字节之和为 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>P</mi><mi>k</mi></msub></mrow><annotation encoding="application/x-tex">P_k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span>，堆大小为 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>H</mi><mi>k</mi></msub></mrow><annotation encoding="application/x-tex">H_k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0813em;">H</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0813em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span>。对课件中只增不减的堆，峰值利用率为 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>U</mi><mi>k</mi></msub><mo>=</mo><mspace linebreak="newline"></mspace><mi>m</mi><mi>a</mi><msub><mi>x</mi><mrow><mi>i</mi><mspace linebreak="newline"></mspace><mi>l</mi><mi>e</mi><mi>k</mi></mrow></msub><msub><mi>P</mi><mi>i</mi></msub><mi mathvariant="normal">/</mi><msub><mi>H</mi><mi>k</mi></msub></mrow><annotation encoding="application/x-tex">U_k=\\max_{i\\le k}P_i/H_k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">U</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.109em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span></span><span class="mspace katex-newline"></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">ma</span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mspace mtight katex-newline"></span><span class="mord mathnormal mtight" style="margin-right:0.0197em;">l</span><span class="mord mathnormal mtight">e</span><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord">/</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0813em;">H</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0813em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span>。课件的额外开销按 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><msub><mi>U</mi><mi>k</mi></msub><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">1/U_k-1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">U</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.109em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span> 计算。例如峰值有效数据 80 字节，堆 100 字节，利用率 80%，额外开销相对有效数据为 25%。</li>
+<li>每完成一次操作，就把仍在使用的请求字节数加总，记为 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>P</mi><mi>k</mi></msub></mrow><annotation encoding="application/x-tex">P_k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span>。从开始到第 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi></mrow><annotation encoding="application/x-tex">k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span></span></span></span></span> 步，这个总数的最大值就是峰值。设此时堆大小为 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>H</mi><mi>k</mi></msub></mrow><annotation encoding="application/x-tex">H_k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0813em;">H</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0813em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span>，按课件中堆只增不减的模型，峰值利用率为 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>U</mi><mi>k</mi></msub><mo>=</mo><msub><mrow><mi>max</mi><mo>⁡</mo></mrow><mrow><mi>i</mi><mo>≤</mo><mi>k</mi></mrow></msub><msub><mi>P</mi><mi>i</mi></msub><mi mathvariant="normal">/</mi><msub><mi>H</mi><mi>k</mi></msub></mrow><annotation encoding="application/x-tex">U_k=\max_{i\le k} P_i/H_k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">U</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.109em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop"><span class="mop">max</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mrel mtight">≤</span><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2452em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord">/</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0813em;">H</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0813em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span>。</li>
+<li>假设峰值时程序需要 80 字节，而堆一共占了 100 字节。利用率以整个堆为分母，得 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>80</mn><mi mathvariant="normal">/</mi><mn>100</mn><mo>=</mo><mn>80</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">80/100=80\%</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">80/100</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">80%</span></span></span></span></span>。课件另问“相对有效数据多占了多少空间”，这时用 80 作分母，得 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>100</mn><mo>−</mo><mn>80</mn><mo stretchy="false">)</mo><mi mathvariant="normal">/</mi><mn>80</mn><mo>=</mo><mn>25</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">(100-80)/80=25\%</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">100</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">80</span><span class="mclose">)</span><span class="mord">/80</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">25%</span></span></span></span></span>，即 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mfrac><mn>1</mn><msub><mi>U</mi><mi>k</mi></msub></mfrac><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\frac{1}{U_k}-1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1.296em;vertical-align:-0.4509em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8451em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.109em;">U</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3448em;"><span style="top:-2.3488em;margin-left:-0.109em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="katex-sizing reset-size3 size1 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1512em;"><span></span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.4509em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span>。</li>
 <li>读申请记录时，申请就把请求大小加进当前总数，释放就减去当初该块的请求大小。当前总数可以下降，历史峰值只会持平或上升。块头和对齐填充计入堆大小。</li>
 <li><strong>内部碎片</strong> 在已分配块内。例如申请 17 字节得到总长 48 的块，按本讲包含头尾开销的口径，块内共有 31 字节没有用于请求的数据。若题目分别统计管理开销与对齐浪费，应再拆开：头尾各 8 字节，合计 16；其余 32 字节可作载荷，其中 17 字节满足申请、15 字节是填充。计算有效利用率时分子仍取 17。<strong>外部碎片</strong> 分布在块之间。例如两个 32 字节空洞被使用中的对象隔开，合计虽有 64 字节，却放不下一个总长 48 字节的块。</li>
 </ul>
