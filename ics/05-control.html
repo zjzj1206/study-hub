@@ -1,4 +1,5 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>05 · 条件码、分支、循环与 switch · ZJZJ / ICS</title><meta name="description" content="北京大学 ICS 复习手册：课程知识、公式推导、边界情况、小班拓展与往年题导航。"><link rel="stylesheet" href="katex/katex.min.css"><link rel="stylesheet" href="style.css?v=529276fe0694"><link rel="icon" href="favicon.svg" type="image/svg+xml"></head><body class=""><a class="skip" href="#main">跳到正文</a><header><a class="brand" href="index.html">ZJZJ<span> / ICS NOTES</span></a><div class="header-right"><a href="https://blog.zjzj.work/">学习空间</a><a href="all.html">整本阅读</a><button type="button" onclick="window.print()">打印</button><button id="menu" aria-expanded="false" aria-controls="chapters">目录</button></div></header><div class="layout"><nav id="chapters" aria-label="章节目录"><div class="nav-label">2026 · 复习手册</div><a  href="00-guide.html">复习范围与使用说明</a><a  href="01-overview.html">01 · 系统概述与基本模型</a><a  href="02-integers.html">02 · 位、字节与整数</a><a  href="03-floating-point.html">03 · 浮点表示、舍入与运算</a><a  href="04-assembly-basics.html">04 · 机器级编程基础</a><a aria-current=page href="05-control.html">05 · 条件码、分支、循环与 switch</a><a  href="06-procedures.html">06 · 过程调用、栈与 ABI</a><a  href="07-data.html">07 · 数组、结构体、指针与浮点汇编</a><a  href="08-advanced.html">08 · 机器级进阶与内存安全</a><a  href="09-isa-logic.html">09 · Y86-64 指令集与逻辑设计</a><a  href="10-sequential.html">10 · SEQ 顺序处理器与 HCL 控制</a><a  href="11-pipeline.html">11 · PIPE 流水线与冒险控制</a><a  href="12-memory-hierarchy.html">12 · 存储技术、局部性与存储层次</a><a  href="13-cache-memories.html">13 · Cache 组织、访问与局部性优化</a><a  href="14-optimization.html">14 · 程序优化、依赖链与指令级并行</a><a  href="15-linking.html">15 · 链接、目标文件与库</a><a  href="16-ecf-processes.html">16 · 异常控制流与进程</a><a  href="17-signals.html">17 · 信号与非局部跳转</a><a  href="18-system-io.html">18 · 系统级 I/O：文件、共享与缓冲</a><a  href="19-virtual-memory.html">19 · 虚拟内存：从地址到物理页</a><a  href="20-memory-systems.html">20 · 虚拟内存系统与内存映射</a><a  href="21-dynamic-memory.html">21 · 动态内存分配</a><a  href="11-quiz01.html">附录 A · 第一次测验答案回查</a><a  href="12-past-papers.html">附录 B · 往年题与勘误</a><a  href="13-seminars.html">附录 C · 小班研讨与作业</a><a  href="14-coverage.html">附录 D · 课件覆盖索引与来源</a><a  href="15-quiz02.html">附录 E · 第二次测验分章习题</a><div class="nav-foot">依据本地课件与公开题库<br>更新于 2026.12.01</div></nav><main id="main"><div class="eyebrow">COMPUTER SYSTEMS · PEKING UNIVERSITY</div><h1>05 · 条件码、分支、循环与 switch</h1>
+<p>从 cmp 的减法方向出发，结合有符号或无符号条件，还原分支、循环与 switch。</p>
 <p>来源：第 5 讲 pp.9～64；小班第 5 讲；教材 §3.6；2025 阶段卷第 10～14 题。</p>
 <h2 id="section-1">四个主要条件码<a class="anchor" href="#section-1" aria-label="链接到本节">#</a></h2>
 <p>CF：最高位的进位或减法借位，用于无符号判断。ZF：结果为零。SF：结果最高位为 1。OF：有符号溢出。PF 表示低字节中 1 的个数为偶数，浮点比较还会用它表达无序结果。</p>
@@ -38,7 +39,9 @@
 </tbody>
 </table></div>
 <p><code>00000011</code> 的数值 3 是奇数，但 PF=1；PF 不是最低位取反，也不是对整个 64 位结果计数。<code>jp</code>/<code>jpe</code> 在 PF=1 时跳转，<code>jnp</code>/<code>jpo</code> 在 PF=0 时跳转。必须先确认上一条指令定义了 PF：mov 保持原值，imul 后 PF 未定义。浮点比较 ucomiss/ucomisd 对 PF 有专门语义，PF=1 表示无序（涉及 NaN），见第 07 章。</p>
-<h2 id="section-3">条件选择表<a class="anchor" href="#section-3" aria-label="链接到本节">#</a></h2>
+<h3 id="section-3">有符号比较中，结果为正为什么仍然小于？<a class="anchor" href="#section-3" aria-label="链接到本节">#</a></h3>
+<p>令 <code>%al=0x80</code>，执行 <code>cmpb $1, %al</code>。按 8 位减法计算，低 8 位是 <code>0x7F</code>，因此 SF=0、ZF=0。按补码解释，数学结果是 −129，超出范围，所以 OF=1。有符号小于条件取 SF 与 OF 的异或，结果为 1，<code>jl</code> 跳转。若改问 <code>jb</code>，则看无符号减法有没有借位。128 减 1 足够，CF=0，因此不跳。两问共享同一次比较，只在选择条件时分开。</p>
+<h2 id="section-4">条件选择表<a class="anchor" href="#section-4" aria-label="链接到本节">#</a></h2>
 <p>下表假设前一条设置标志的是 <code>cmp b,a</code>，要判断 a 与 b。后缀可用于 jcc、setcc、cmovcc（具体操作宽度限制不同）。</p>
 <div class="table-scroll"><table>
 <thead>
@@ -112,7 +115,7 @@
 </tbody>
 </table></div>
 <p>为什么 l 是 SF xor OF？若 a-b 不溢出，差值符号就是真实大小关系；若溢出，截断后的符号翻转，OF=1 正好把 SF 反过来。例如 8 位 -128-1 得到 127，SF=0、OF=1，但 -128&lt;1 仍为真。</p>
-<h2 id="section-4">set、jump 与 cmov<a class="anchor" href="#section-4" aria-label="链接到本节">#</a></h2>
+<h2 id="section-5">set、jump 与 cmov<a class="anchor" href="#section-5" aria-label="链接到本节">#</a></h2>
 <p><code>setle %al</code> <strong>只写一个字节</strong>，要返回完整 int 布尔值常接 <code>movzbl %al,%eax</code>。不能把 <code>setle %rax</code> 当作合法的 64 位 set 指令。</p>
 <p>条件跳转根据标志修改控制流；无条件跳转 <code>jmp label</code> 是直接跳转，<code>jmp *%rax</code> 或 <code>jmp *table(,%rdi,8)</code> 是间接跳转。相对跳转目标是<strong>下一条指令地址 + 带符号位移</strong>。例如 <code>0x100: eb fe</code> 长 2 字节，目标 <code>0x102-2=0x100</code>。</p>
 <p>cmov 根据条件把源值复制到目标寄存器；目标不能是内存，没有普通 8 位 cmov 形式。它通常先计算候选值，再选择结果，减少错误分支预测带来的代价。代价是候选表达式都可能执行：昂贵函数、不安全解引用、可见副作用不能随便提前执行。<strong>内存源 cmov 不保证在条件不满足时避免访存异常</strong>。</p>
@@ -123,7 +126,7 @@
 <span class="tok-nf">ret</span>
 </code></pre>
 <p>读分支时检查最后一次修改标志的指令，不能无视中间的 add/sub/test；mov 和 lea 则通常保留原标志。</p>
-<h2 id="section-5">if 与条件表达式<a class="anchor" href="#section-5" aria-label="链接到本节">#</a></h2>
+<h2 id="section-6">if 与条件表达式<a class="anchor" href="#section-6" aria-label="链接到本节">#</a></h2>
 <p>先画控制流图：比较块 → 真分支/假分支 → 汇合。编译器可能让真分支顺序执行、假分支跳转，也可能相反；不要按标签位置猜真假。</p>
 <pre><code class="language-text">if (test) A else B
     ↓
@@ -133,7 +136,7 @@ else_part: B;
 done:
 </code></pre>
 <p>条件传送示例：先算 <code>r=x-y</code>、<code>t=y-x</code>，再以 <code>x&gt;y</code> 选择 t；得到的是 <code>x&lt;=y ? x-y : y-x</code>，是非正的差值，<strong>不能只看函数名 absdiff 就认定为绝对值</strong>。2025 阶段卷中的同名函数正是一个提醒。</p>
-<h2 id="section-6">三种循环与边界<a class="anchor" href="#section-6" aria-label="链接到本节">#</a></h2>
+<h2 id="section-7">三种循环与边界<a class="anchor" href="#section-7" aria-label="链接到本节">#</a></h2>
 <ul>
 <li>do-while：先执行 Body，再 Test，至少执行一次。</li>
 <li>while 跳到中间版本：入口先跳 Test，条件成立转 Body，Body 后回 Test。</li>
@@ -150,7 +153,7 @@ done:
 <span class="tok-p">}</span>
 </code></pre>
 <p>n=0 会使 mask 不变化；n≥位宽的 C 移位不合法，硬件低位掩码也不等于修复了源代码。Popcount 可逐位累加 <code>(x&amp;1)</code> 再右移，也可反复 <code>x&amp;=x-1</code>；x86 的 POPCNT 是专门指令，但编译器是否采用取决于目标 ISA、选项和识别能力。</p>
-<h2 id="section-7">switch 与跳转表<a class="anchor" href="#section-7" aria-label="链接到本节">#</a></h2>
+<h2 id="section-8">switch 与跳转表<a class="anchor" href="#section-8" aria-label="链接到本节">#</a></h2>
 <p>稠密 case 常用跳转表，稀疏 case 可能采用比较树。流程通常为：索引归一化 → 范围检查 → 间接跳转 → 各 case 代码。</p>
 <pre><code class="language-asm"><span class="tok-nf">subq</span><span class="tok-w"> </span><span class="tok-no">$3</span><span class="tok-p">,</span><span class="tok-w"> </span><span class="tok-nv">%rdi</span><span class="tok-w">             </span><span class="tok-c1"># 原 case 从 3 开始</span>
 <span class="tok-nf">cmpq</span><span class="tok-w"> </span><span class="tok-no">$4</span><span class="tok-p">,</span><span class="tok-w"> </span><span class="tok-nv">%rdi</span>
@@ -160,6 +163,6 @@ done:
 <p>表中的第 0 项对应原值 3，不一定对应 case 0。多个 case 可共享同一地址；缺失值可指向 default；fall-through 表现为执行一个代码块后直接接另一个块，不意味着两个标签必须相同。</p>
 <p>位置无关代码可能用 4 字节相对偏移表：先读有符号表项，再加表基址得到目标，因此“所有跳转表表项必为 8 字节”错误。一定看 <code>.quad/.long</code> 和加载指令。</p>
 <p>调试时 <code>x/8xg 地址</code> 可显示 8 个 8 字节十六进制单元；这是显示内存表项，不自动执行跳转。反汇编区分机器码、表中数据与真实指令边界。</p>
-<h2 id="section-8">自检<a class="anchor" href="#section-8" aria-label="链接到本节">#</a></h2>
+<h2 id="section-9">自检<a class="anchor" href="#section-9" aria-label="链接到本节">#</a></h2>
 <p>给任意 cmp 顺序，能选择正确的 signed/unsigned 条件；能解释 set 后为什么需要零扩展；能给出不适合 cmov 的具体例子；能从循环还原初值、终止条件和更新；能处理 switch 的默认分支、重复标签和穿透。教材作业 3.60、3.63。</p>
-<div class="pager"><a href="04-assembly-basics.html">上一章<br>04 · 机器级编程基础</a><a href="06-procedures.html">下一章<br>06 · 过程调用、栈与 ABI</a></div><footer>理解表示，追踪执行。<span><a href="14-coverage.html">资料来源与覆盖范围</a></span></footer></main><aside aria-label="本页目录"><div class="nav-label">本页内容</div><a href="#section-1">四个主要条件码</a><a href="#section-2">PF：看低字节的 1，而非数值的奇偶</a><a href="#section-3">条件选择表</a><a href="#section-4">set、jump 与 cmov</a><a href="#section-5">if 与条件表达式</a><a href="#section-6">三种循环与边界</a><a href="#section-7">switch 与跳转表</a><a href="#section-8">自检</a><a href="#main">回到顶部 ↑</a></aside></div><script src="app.js?v=8c97512934a3"></script></body></html>
+<div class="pager"><a href="04-assembly-basics.html">上一章<br>04 · 机器级编程基础</a><a href="06-procedures.html">下一章<br>06 · 过程调用、栈与 ABI</a></div><footer>理解表示，追踪执行。<span><a href="14-coverage.html">资料来源与覆盖范围</a></span></footer></main><aside aria-label="本页目录"><div class="nav-label">本页内容</div><a href="#section-1">四个主要条件码</a><a href="#section-2">PF：看低字节的 1，而非数值的奇偶</a><a href="#section-3">有符号比较中，结果为正为什么仍然小于？</a><a href="#section-4">条件选择表</a><a href="#section-5">set、jump 与 cmov</a><a href="#section-6">if 与条件表达式</a><a href="#section-7">三种循环与边界</a><a href="#section-8">switch 与跳转表</a><a href="#section-9">自检</a><a href="#main">回到顶部 ↑</a></aside></div><script src="app.js?v=8c97512934a3"></script></body></html>

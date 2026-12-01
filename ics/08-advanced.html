@@ -1,4 +1,5 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>08 · 机器级进阶与内存安全 · ZJZJ / ICS</title><meta name="description" content="北京大学 ICS 复习手册：课程知识、公式推导、边界情况、小班拓展与往年题导航。"><link rel="stylesheet" href="katex/katex.min.css"><link rel="stylesheet" href="style.css?v=529276fe0694"><link rel="icon" href="favicon.svg" type="image/svg+xml"></head><body class=""><a class="skip" href="#main">跳到正文</a><header><a class="brand" href="index.html">ZJZJ<span> / ICS NOTES</span></a><div class="header-right"><a href="https://blog.zjzj.work/">学习空间</a><a href="all.html">整本阅读</a><button type="button" onclick="window.print()">打印</button><button id="menu" aria-expanded="false" aria-controls="chapters">目录</button></div></header><div class="layout"><nav id="chapters" aria-label="章节目录"><div class="nav-label">2026 · 复习手册</div><a  href="00-guide.html">复习范围与使用说明</a><a  href="01-overview.html">01 · 系统概述与基本模型</a><a  href="02-integers.html">02 · 位、字节与整数</a><a  href="03-floating-point.html">03 · 浮点表示、舍入与运算</a><a  href="04-assembly-basics.html">04 · 机器级编程基础</a><a  href="05-control.html">05 · 条件码、分支、循环与 switch</a><a  href="06-procedures.html">06 · 过程调用、栈与 ABI</a><a  href="07-data.html">07 · 数组、结构体、指针与浮点汇编</a><a aria-current=page href="08-advanced.html">08 · 机器级进阶与内存安全</a><a  href="09-isa-logic.html">09 · Y86-64 指令集与逻辑设计</a><a  href="10-sequential.html">10 · SEQ 顺序处理器与 HCL 控制</a><a  href="11-pipeline.html">11 · PIPE 流水线与冒险控制</a><a  href="12-memory-hierarchy.html">12 · 存储技术、局部性与存储层次</a><a  href="13-cache-memories.html">13 · Cache 组织、访问与局部性优化</a><a  href="14-optimization.html">14 · 程序优化、依赖链与指令级并行</a><a  href="15-linking.html">15 · 链接、目标文件与库</a><a  href="16-ecf-processes.html">16 · 异常控制流与进程</a><a  href="17-signals.html">17 · 信号与非局部跳转</a><a  href="18-system-io.html">18 · 系统级 I/O：文件、共享与缓冲</a><a  href="19-virtual-memory.html">19 · 虚拟内存：从地址到物理页</a><a  href="20-memory-systems.html">20 · 虚拟内存系统与内存映射</a><a  href="21-dynamic-memory.html">21 · 动态内存分配</a><a  href="11-quiz01.html">附录 A · 第一次测验答案回查</a><a  href="12-past-papers.html">附录 B · 往年题与勘误</a><a  href="13-seminars.html">附录 C · 小班研讨与作业</a><a  href="14-coverage.html">附录 D · 课件覆盖索引与来源</a><a  href="15-quiz02.html">附录 E · 第二次测验分章习题</a><div class="nav-foot">依据本地课件与公开题库<br>更新于 2026.12.01</div></nav><main id="main"><div class="eyebrow">COMPUTER SYSTEMS · PEKING UNIVERSITY</div><h1>08 · 机器级进阶与内存安全</h1>
+<p>从对象的长度与生命周期判断访问是否合法，再理解内存布局和系统防护。</p>
 <p>来源：2026-10-08 第 8 讲 <code>ICS08-machine-advanced-20261008.pdf</code>，共 53 页；教材 §3.9～3.10；2025 第一次阶段测验第 23～24 题。课件主线为 <strong>union、内存布局、缓冲区溢出及防护</strong>。下文用课件页码定位，并单列此前保留的指针与调试补充。</p>
 <h2 id="section-1">union 的分配与位重解释（pp.3～4）<a class="anchor" href="#section-1" aria-label="链接到本节">#</a></h2>
 <p>union 各成员从相同偏移开始，共享存储；总大小至少容纳最大成员，并按最严格成员对齐要求取整。struct 则依声明顺序为每个成员分配独立空间，中间和末尾可能有填充。</p>
@@ -155,7 +156,14 @@
 <p>课件结构体含 <code>int a[2]</code> 和 <code>double d</code>，先令 d=3.14，再执行 <code>a[i]=1073741824</code>。在该布局下，a[0]、a[1] 合法；偏移 8 和 12 字节的位置正好覆盖 d 的两个 32 位部分。1073741824 的位串是 <code>0x40000000</code>，写到 d 的一半会改变浮点解释。</p>
 <p>例中 i=2、3 得到约 3.1399998665、2.0000006104；更远越界可能损坏金丝雀、返回地址或其他状态。第 18、19 页展示的更远下标结果并不相同，正是为了说明 <strong>结果依具体系统与编译布局而变</strong>。这些访问在 C 中已经越界，属于未定义行为，不能把某个输出背成语言规定；<code>volatile</code> 也不提供边界保护。</p>
 <p>错误可能先破坏数据，到函数返回或后续调用时才暴露；也可能暂时看不出影响。“输出正常”“没有段错误”都不能证明访问合法。</p>
-<h2 id="section-7">字符串输入为什么容易越界（pp.21～22、41）<a class="anchor" href="#section-7" aria-label="链接到本节">#</a></h2>
+<h3 id="section-7">数组末尾刚好挨着另一个字段，可以跨过去读吗？<a class="anchor" href="#section-7" aria-label="链接到本节">#</a></h3>
+<p>假设 <code>struct Item { int a[2]; int count; };</code> 中 int 占 4 字节、按 4 字节对齐，结构体从地址 <code>0x1000</code> 开始。数组的两个元素从 <code>0x1000</code> 和 <code>0x1004</code> 开始，字段 count 从 <code>0x1008</code> 开始。</p>
+<ul>
+<li>可以形成指针 <code>item.a + 2</code> 表示数组的尾后位置，用它作为遍历的结束标志。</li>
+<li>求值 <code>item.a[2]</code> 会解引用尾后指针，违反数组对象的边界。即使在给定布局下地址数值与另一字段相同，也不能据此推导一个合法的 C 读取结果。需要该字段时直接访问 <code>item.count</code>。</li>
+<li>接收有符号下标 i 的函数，应在访问前同时验证 <code>i &gt;= 0</code> 和 <code>i &lt; 2</code>。栈保护、页权限等机制各自检查特定条件，同一个合法页面里的越界仍须由代码约束。</li>
+</ul>
+<h2 id="section-8">字符串输入为什么容易越界（pp.21～22、41）<a class="anchor" href="#section-8" aria-label="链接到本节">#</a></h2>
 <p>课件中的 gets 示例循环读取到换行或 EOF，依次写字符，最后追加 <code>\0</code>，但没有容量参数，因此不能保证不越界。把数组加大只能推迟问题。历史 gets 已不应在实际代码中使用。</p>
 <div class="table-scroll"><table>
 <thead>
@@ -193,7 +201,7 @@
 </table></div>
 <p>关于 <code>strncpy</code> 的终止符与补零行为，可对照 <a href="https://www.gnu.org/software/c-intro-and-ref/manual/html_node/Strings.html">GNU C 手册</a>。</p>
 <p><code>sizeof buf</code> 只有在这里的 buf 确实是数组时才能代表整个容量；函数形参 <code>char *buf</code> 或退化后的数组参数，其 sizeof 是指针大小。<code>fgets</code> 遇到换行会保留它，<code>puts</code> 又追加换行；读取失败时不能盲目把未初始化缓冲区当字符串打印。</p>
-<h2 id="section-8">从汇编推导越界位置（pp.23～27）<a class="anchor" href="#section-8" aria-label="链接到本节">#</a></h2>
+<h2 id="section-9">从汇编推导越界位置（pp.23～27）<a class="anchor" href="#section-9" aria-label="链接到本节">#</a></h2>
 <p>课件未保护版本为 <code>char buf[4]</code>，但函数入口执行 <code>sub $0x18,%rsp</code>，共留出 24 字节；随后 <code>mov %rsp,%rdi</code> 把缓冲区起点作为 gets 的参数。以减栈后的地址 S 为基准：</p>
 <div class="table-scroll"><table>
 <thead>
@@ -224,14 +232,14 @@
 <li>buf[4] 最多容纳 3 个普通字符加 NUL；不能把本例“23 字符未崩溃”当成安全长度。</li>
 </ul>
 <p>通用做法是从汇编求缓冲区基址、栈分配量和保存区偏移，再按字节数推导；不能固定背“数组长度加 8 就到返回地址”。栈向低地址增长，但从数组起点向递增下标写入，地址向高处移动，两者不矛盾。</p>
-<h2 id="section-9">控制流破坏与代码注入（pp.28～34）<a class="anchor" href="#section-9" aria-label="链接到本节">#</a></h2>
+<h2 id="section-10">控制流破坏与代码注入（pp.28～34）<a class="anchor" href="#section-10" aria-label="链接到本节">#</a></h2>
 <p>正常情况下，Q 返回到调用者 P 中 call 后的指令。若越界写改掉 Q 的保存返回地址，ret 就会把被改后的值送入指令指针。课件先演示转到已有的 smash 函数，再展示返回到缓冲区内机器指令的代码注入。</p>
 <p>分析课堂输入布局时，将其拆为“到保存返回地址之前的填充”和“按端序编码的目标地址”。课件使用十六进制转换工具把可打印十六进制表示转换为实际字节，因为地址可能包含 NUL 等不可打印字节；文本字符“40”不等于一个数值为 0x40 的字节。第 29～30 页与第 31 页的目标地址来自不同示例构建，不能混用。具体偏移与目标都须以当前反汇编为准。</p>
 <p>代码注入要求控制流确实到达放入数据区的指令，且相应内存可执行。输入成功写入字节，不代表这些字节一定能执行。这里复习的是课内程序的控制流和防护原理。</p>
-<h2 id="section-10">历史案例与术语（pp.34～39）<a class="anchor" href="#section-10" aria-label="链接到本节">#</a></h2>
+<h2 id="section-11">历史案例与术语（pp.34～39）<a class="anchor" href="#section-11" aria-label="链接到本节">#</a></h2>
 <p>课件列举 1988 年 Internet worm：fingerd 的不受限输入是其利用的漏洞之一，说明单机的内存错误可能成为网络传播的入口。另一组案例是 1999 年 MSN/AIM 互通争议：课件描述 AOL 利用自身客户端的越界漏洞取得特征值来区分客户端，双方反复调整；第 38 页邮件作为历史材料展示，并注明后来被发现来自微软内部。Wii Twilight hack 也被列为案例，但课件未展开细节。</p>
 <p>按课件定义，worm（蠕虫）能独立运行并传播自己的完整副本；virus（病毒）把代码附着到其他程序，依赖宿主运行。两者都可能传播和造成破坏，但传播方式不是同一个概念。课件关于漏洞“排名第一”的表述用于强调严重性，不应当作当前年度安全统计。</p>
-<h2 id="section-11">三层防护与各自限制（pp.40～47）<a class="anchor" href="#section-11" aria-label="链接到本节">#</a></h2>
+<h2 id="section-12">三层防护与各自限制（pp.40～47）<a class="anchor" href="#section-12" aria-label="链接到本节">#</a></h2>
 <div class="table-scroll"><table>
 <thead>
 <tr>
@@ -269,7 +277,7 @@
 </tbody>
 </table></div>
 <p>第 42 页通过栈偏移随机化说明 ASLR 思想。第 43 页对比传统 x86 权限与支持不可执行数据页的环境。2025 试题据此区分：安全输入通常要改源码并重编译；栈随机化通常不需重编译普通用户程序；金丝雀通常需重编译但不必改源码；NX 依赖 CPU 支持。已有支持的机器不需为了启用 NX 再“换 CPU”。</p>
-<h3 id="section-12">金丝雀汇编逐步读（pp.44～47）<a class="anchor" href="#section-12" aria-label="链接到本节">#</a></h3>
+<h3 id="section-13">金丝雀汇编逐步读（pp.44～47）<a class="anchor" href="#section-13" aria-label="链接到本节">#</a></h3>
 <p>课件介绍 <code>-fstack-protector</code>；是否默认启用、保护哪些函数取决于工具链和构建选项。第 45 页的关键流程为：</p>
 <pre><code class="language-asm"><span class="tok-nf">sub</span><span class="tok-w"> </span><span class="tok-no">$0x18</span><span class="tok-p">,</span><span class="tok-w"> </span><span class="tok-nv">%rsp</span>
 <span class="tok-nf">mov</span><span class="tok-w"> </span><span class="tok-nv">%fs</span><span class="tok-p">:</span><span class="tok-mi">0x28</span><span class="tok-p">,</span><span class="tok-w"> </span><span class="tok-nv">%rax</span>
@@ -284,7 +292,7 @@
 </code></pre>
 <p><code>0x28</code> 是十进制 40，所以 <code>%fs:0x28</code> 与 <code>%fs:40</code> 表示同一偏移；FS 段基址参与寻址，<strong>不是访问普通绝对地址 0x28</strong>。在该 Linux ABI 实现中，它用于取得线程相关区域的参考金丝雀。单凭 FS 寻址语法不能推出该区域一定只读，课件的旁注不应推广成 x86 指令规则。</p>
 <p>本例栈中 buf 位于 0～3，4～7 是填充，金丝雀位于 8～15，16～23 是剩余空间，返回地址位于 24～31。7 个普通字符加 NUL 写到偏移 7，虽已越界但尚未碰金丝雀；8 个字符的 NUL 到达偏移 8。课件展示后者报错，但<strong>接触不等于必然改变值</strong>：若覆盖字节恰与原字节相同，比较可能仍通过。例如 glibc 的初始化实现会清除金丝雀的一个字节，参见 <a href="https://sourceware.org/legacy-ml/libc-alpha/2012-03/msg00321.html">glibc 官方源码补丁记录</a>。判断检测是否触发，要看保存值是否真的发生变化，不能只看输入长度。金丝雀检查也不会让前面已经发生的未定义行为变合法。</p>
-<h2 id="section-13">ROP：复用已有指令（pp.48～53）<a class="anchor" href="#section-13" aria-label="链接到本节">#</a></h2>
+<h2 id="section-14">ROP：复用已有指令（pp.48～53）<a class="anchor" href="#section-14" aria-label="链接到本节">#</a></h2>
 <p>ROP（Return-Oriented Programming）将已有可执行代码中的短片段 gadget 串起来。课件的片段以 ret 结尾，普通近返回 ret 编码是 <code>0xc3</code>。执行 ret 时，从当前栈顶读出下一地址作为 RIP，同时 RSP 增加 8；如果片段还有 pop 等指令，也会额外消耗栈槽。</p>
 <div class="table-scroll"><table>
 <thead>
@@ -310,12 +318,12 @@
 <p>第二个例子说明 x86 指令变长：同一串字节从不同起点解码可得到不同指令，gadget 不一定从原函数入口或原反汇编的指令边界开始。第 52 页按顺序组合两段后实现 rdi ← 原 rdi + 原 rdx。</p>
 <p>执行顺序要画出来：echo 的 ret 取第一个地址，第一段末尾 ret 取第二个地址，第二段末尾 ret 继续取后继地址。课件第 53 页的 “Goes off somewhere” 表示只给两段并不保证后续能正常返回；不是执行到第二段就自动结束。覆盖的地址槽依次向高地址排列。</p>
 <p>ROP 使用已经可执行的代码，因此不可执行栈本身无法阻止它；不执行栈上数据，也减少了对缓冲区具体地址的依赖。但它需要能改变控制流并知道可用代码地址，<strong>不自动绕过金丝雀或代码地址随机化</strong>。课件“代码位置固定”的假设适用于其示例，启用 PIE 和 ASLR 后不能照搬。</p>
-<h2 id="section-14">相关补充：指针、调试与对象寿命<a class="anchor" href="#section-14" aria-label="链接到本节">#</a></h2>
+<h2 id="section-15">相关补充：指针、调试与对象寿命<a class="anchor" href="#section-15" aria-label="链接到本节">#</a></h2>
 <p>以下保留此前与教材对应的基础补充，不把它们算作新课件另有专页讲解的内容。</p>
-<h3 id="section-15">C 指针的完整概念<a class="anchor" href="#section-15" aria-label="链接到本节">#</a></h3>
+<h3 id="section-16">C 指针的完整概念<a class="anchor" href="#section-16" aria-label="链接到本节">#</a></h3>
 <p>指针类型决定解引用宽度和指针算术步长；强转类型不会移动对象，也不会自动创建目标对象。<code>void*</code> 可持有对象指针，但标准 C 不定义 void 的大小，因此 void* 算术不是可移植的标准写法；GCC 的相关扩展不能当成语言一般规则。</p>
 <p>函数指针指向可调用函数，类型还包含参数和返回类型。数组可以存函数指针；函数不能按普通对象数组直接存储。空指针、未初始化指针、悬空指针、越界指针是不同情况；只检查非空不足以保证可访问。</p>
-<h3 id="section-16">调试与反汇编<a class="anchor" href="#section-16" aria-label="链接到本节">#</a></h3>
+<h3 id="section-17">调试与反汇编<a class="anchor" href="#section-17" aria-label="链接到本节">#</a></h3>
 <div class="table-scroll"><table>
 <thead>
 <tr>
@@ -355,10 +363,10 @@
 </tbody>
 </table></div>
 <p>常见 x 显示宽度 b/h/w/g 是 1/2/4/8 字节；与 C 的 sizeof(long) 没有自动对应关系。打印地址时区分“地址值”和“该地址处的内容”。优化会让变量消失、合并或移到寄存器，调试器显示不出变量不一定是编译错误。</p>
-<h3 id="section-17">内存错误与动态栈<a class="anchor" href="#section-17" aria-label="链接到本节">#</a></h3>
+<h3 id="section-18">内存错误与动态栈<a class="anchor" href="#section-18" aria-label="链接到本节">#</a></h3>
 <p>数组越界、错误的指针步长、未初始化读取、对象寿命结束后访问、释放后使用、重复释放、格式化字符串错误、错误分配大小都会导致问题。内存泄漏是已分配对象不再能被正常释放，和悬空指针不同；前者未必立即崩溃，后者可能指向已经无效的对象。</p>
 <p>变长局部数组按运行时长度分配空间，通常按对齐向上取整后减少 rsp，并可能保存稳定帧基址；退出时恢复栈指针。返回局部数组指针不会延长它的寿命。</p>
-<h2 id="section-18">自检与易错点<a class="anchor" href="#section-18" aria-label="链接到本节">#</a></h2>
+<h2 id="section-19">自检与易错点<a class="anchor" href="#section-19" aria-label="链接到本节">#</a></h2>
 <ol>
 <li>为什么课件 union 为 8 字节、对应 struct 为 24 字节？分别画出成员和填充。</li>
 <li>f0～f7 的字节序列按 short、int、long 读取分别得到什么？先注明数据模型和端序。</li>
@@ -369,4 +377,4 @@
 <li>源码边界检查、ASLR、NX、金丝雀各保护什么？为什么 NX 不能单独挡住 ROP？</li>
 <li>逐条跟踪课件两个 gadget 的寄存器变化和每次 ret 的 RSP；最后一次 ret 后为何不能保证正常结束？</li>
 </ol>
-<div class="pager"><a href="07-data.html">上一章<br>07 · 数组、结构体、指针与浮点汇编</a><a href="09-isa-logic.html">下一章<br>09 · Y86-64 指令集与逻辑设计</a></div><footer>理解表示，追踪执行。<span><a href="14-coverage.html">资料来源与覆盖范围</a></span></footer></main><aside aria-label="本页目录"><div class="nav-label">本页内容</div><a href="#section-1">union 的分配与位重解释（pp.3～4）</a><a href="#section-2">端序与数据模型（pp.5～10）</a><a href="#section-3">数组、结构体和联合的对照（p.11）</a><a href="#section-4">Linux x86-64 进程内存布局（pp.13～15）</a><a href="#section-5">递归耗尽栈空间（p.16）</a><a href="#section-6">越界不一定立即崩溃（pp.18～20）</a><a href="#section-7">字符串输入为什么容易越界（pp.21～22、41）</a><a href="#section-8">从汇编推导越界位置（pp.23～27）</a><a href="#section-9">控制流破坏与代码注入（pp.28～34）</a><a href="#section-10">历史案例与术语（pp.34～39）</a><a href="#section-11">三层防护与各自限制（pp.40～47）</a><a href="#section-12">金丝雀汇编逐步读（pp.44～47）</a><a href="#section-13">ROP：复用已有指令（pp.48～53）</a><a href="#section-14">相关补充：指针、调试与对象寿命</a><a href="#section-15">C 指针的完整概念</a><a href="#section-16">调试与反汇编</a><a href="#section-17">内存错误与动态栈</a><a href="#section-18">自检与易错点</a><a href="#main">回到顶部 ↑</a></aside></div><script src="app.js?v=8c97512934a3"></script></body></html>
+<div class="pager"><a href="07-data.html">上一章<br>07 · 数组、结构体、指针与浮点汇编</a><a href="09-isa-logic.html">下一章<br>09 · Y86-64 指令集与逻辑设计</a></div><footer>理解表示，追踪执行。<span><a href="14-coverage.html">资料来源与覆盖范围</a></span></footer></main><aside aria-label="本页目录"><div class="nav-label">本页内容</div><a href="#section-1">union 的分配与位重解释（pp.3～4）</a><a href="#section-2">端序与数据模型（pp.5～10）</a><a href="#section-3">数组、结构体和联合的对照（p.11）</a><a href="#section-4">Linux x86-64 进程内存布局（pp.13～15）</a><a href="#section-5">递归耗尽栈空间（p.16）</a><a href="#section-6">越界不一定立即崩溃（pp.18～20）</a><a href="#section-7">数组末尾刚好挨着另一个字段，可以跨过去读吗？</a><a href="#section-8">字符串输入为什么容易越界（pp.21～22、41）</a><a href="#section-9">从汇编推导越界位置（pp.23～27）</a><a href="#section-10">控制流破坏与代码注入（pp.28～34）</a><a href="#section-11">历史案例与术语（pp.34～39）</a><a href="#section-12">三层防护与各自限制（pp.40～47）</a><a href="#section-13">金丝雀汇编逐步读（pp.44～47）</a><a href="#section-14">ROP：复用已有指令（pp.48～53）</a><a href="#section-15">相关补充：指针、调试与对象寿命</a><a href="#section-16">C 指针的完整概念</a><a href="#section-17">调试与反汇编</a><a href="#section-18">内存错误与动态栈</a><a href="#section-19">自检与易错点</a><a href="#main">回到顶部 ↑</a></aside></div><script src="app.js?v=8c97512934a3"></script></body></html>

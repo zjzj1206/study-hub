@@ -1,4 +1,5 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>17 · 信号与非局部跳转 · ZJZJ / ICS</title><meta name="description" content="北京大学 ICS 复习手册：课程知识、公式推导、边界情况、小班拓展与往年题导航。"><link rel="stylesheet" href="katex/katex.min.css"><link rel="stylesheet" href="style.css?v=529276fe0694"><link rel="icon" href="favicon.svg" type="image/svg+xml"></head><body class=""><a class="skip" href="#main">跳到正文</a><header><a class="brand" href="index.html">ZJZJ<span> / ICS NOTES</span></a><div class="header-right"><a href="https://blog.zjzj.work/">学习空间</a><a href="all.html">整本阅读</a><button type="button" onclick="window.print()">打印</button><button id="menu" aria-expanded="false" aria-controls="chapters">目录</button></div></header><div class="layout"><nav id="chapters" aria-label="章节目录"><div class="nav-label">2026 · 复习手册</div><a  href="00-guide.html">复习范围与使用说明</a><a  href="01-overview.html">01 · 系统概述与基本模型</a><a  href="02-integers.html">02 · 位、字节与整数</a><a  href="03-floating-point.html">03 · 浮点表示、舍入与运算</a><a  href="04-assembly-basics.html">04 · 机器级编程基础</a><a  href="05-control.html">05 · 条件码、分支、循环与 switch</a><a  href="06-procedures.html">06 · 过程调用、栈与 ABI</a><a  href="07-data.html">07 · 数组、结构体、指针与浮点汇编</a><a  href="08-advanced.html">08 · 机器级进阶与内存安全</a><a  href="09-isa-logic.html">09 · Y86-64 指令集与逻辑设计</a><a  href="10-sequential.html">10 · SEQ 顺序处理器与 HCL 控制</a><a  href="11-pipeline.html">11 · PIPE 流水线与冒险控制</a><a  href="12-memory-hierarchy.html">12 · 存储技术、局部性与存储层次</a><a  href="13-cache-memories.html">13 · Cache 组织、访问与局部性优化</a><a  href="14-optimization.html">14 · 程序优化、依赖链与指令级并行</a><a  href="15-linking.html">15 · 链接、目标文件与库</a><a  href="16-ecf-processes.html">16 · 异常控制流与进程</a><a aria-current=page href="17-signals.html">17 · 信号与非局部跳转</a><a  href="18-system-io.html">18 · 系统级 I/O：文件、共享与缓冲</a><a  href="19-virtual-memory.html">19 · 虚拟内存：从地址到物理页</a><a  href="20-memory-systems.html">20 · 虚拟内存系统与内存映射</a><a  href="21-dynamic-memory.html">21 · 动态内存分配</a><a  href="11-quiz01.html">附录 A · 第一次测验答案回查</a><a  href="12-past-papers.html">附录 B · 往年题与勘误</a><a  href="13-seminars.html">附录 C · 小班研讨与作业</a><a  href="14-coverage.html">附录 D · 课件覆盖索引与来源</a><a  href="15-quiz02.html">附录 E · 第二次测验分章习题</a><div class="nav-foot">依据本地课件与公开题库<br>更新于 2026.12.01</div></nav><main id="main"><div class="eyebrow">COMPUTER SYSTEMS · PEKING UNIVERSITY</div><h1>17 · 信号与非局部跳转</h1>
+<p>从后台作业的退出通知出发，分析信号合并、作业表的更新次序与可靠等待。</p>
 <p>依据本地 <code>ICS17-ECF2-20251113.pdf</code> 全部 72 页整理。该文件名及首页标注 2025-11-13，按用户提供的第 17 讲使用，保留原日期以便回查。先读<a href="16-ecf-processes.html">第 16 讲的进程与等待</a>，再看本章如何让进程及时回应外部事件。</p>
 <h2 id="section-1">先把本章的问题连起来<a class="anchor" href="#section-1" aria-label="链接到本节">#</a></h2>
 <ul>
@@ -253,8 +254,51 @@
 <ul>
 <li>课件 p.62 把 <code>sigsuspend</code> 展开成“改 mask、pause、恢复”帮助理解；实际调用不能用三条普通语句替代。其语义是临时<strong>替换</strong> 集合，而不是简单 <code>SIG_BLOCK</code> 增加屏蔽项。</li>
 </ul>
-<h2 id="section-18">非局部跳转：直接回到仍然有效的调用现场<a class="anchor" href="#section-18" aria-label="链接到本节">#</a></h2>
-<h3 id="section-19">保存与恢复什么<a class="anchor" href="#section-19" aria-label="链接到本节">#</a></h3>
+<h3 id="section-18">把一次前台作业的登记、等待和回收串起来<a class="anchor" href="#section-18" aria-label="链接到本节">#</a></h3>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>谁运行</th>
+<th>这一步做什么</th>
+<th>若子进程此时已退出</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>父 Shell</td>
+<td>屏蔽 SIGCHLD，保存旧集合，再 fork</td>
+<td>内核可以先记下通知</td>
+</tr>
+<tr>
+<td>子进程</td>
+<td>恢复原集合，执行新程序</td>
+<td>退出状态留待父进程读取</td>
+</tr>
+<tr>
+<td>父 Shell</td>
+<td>在屏蔽期间登记 PID，检查前台作业是否结束</td>
+<td>登记一定先于处理函数修改作业表</td>
+</tr>
+<tr>
+<td>父 Shell</td>
+<td>作业仍在表中时，用允许 SIGCHLD 的集合调用 sigsuspend</td>
+<td>待处理通知可立即唤起处理函数</td>
+</tr>
+<tr>
+<td>处理函数</td>
+<td>循环用 waitpid 配合 WNOHANG 取状态，更新相应 PID 的记录</td>
+<td>一次唤醒可以处理多个已退出的子进程</td>
+</tr>
+<tr>
+<td>父 Shell</td>
+<td>返回等待循环，重查目标 PID，完成后恢复旧集合</td>
+<td>其他子进程的退出也可能唤醒，因此要重查</td>
+</tr>
+</tbody>
+</table></div>
+<p>这里假设单线程、只跟踪正常运行到退出的作业，处理函数修改的表使用预分配空间并遵守本章的屏蔽规则。若同时跟踪 Ctrl-Z，还需为停止状态设单独分支。</p>
+<h2 id="section-19">非局部跳转：直接回到仍然有效的调用现场<a class="anchor" href="#section-19" aria-label="链接到本节">#</a></h2>
+<h3 id="section-20">保存与恢复什么<a class="anchor" href="#section-20" aria-label="链接到本节">#</a></h3>
 <ul>
 <li>普通 <code>return</code> 回到直接调用者；<code>longjmp</code> 可以跳过中间几层，回到此前 <code>setjmp</code> 保存的现场。</li>
 <li><code>jmp_buf</code> 保存恢复执行所需的寄存器、栈位置等环境。它不是把整个堆、文件状态和全部变量拍照备份。</li>
@@ -283,7 +327,7 @@
 <span class="tok-w">    </span><span class="tok-k">return</span><span class="tok-w"> </span><span class="tok-mi">0</span><span class="tok-p">;</span>
 <span class="tok-p">}</span>
 </code></pre>
-<h3 id="section-20">必须守住的边界<a class="anchor" href="#section-20" aria-label="链接到本节">#</a></h3>
+<h3 id="section-21">必须守住的边界<a class="anchor" href="#section-21" aria-label="链接到本节">#</a></h3>
 <ul>
 <li>保存点所在函数必须仍在运行。若函数已经返回，再跳回它的旧栈帧，行为未定义。</li>
 <li>保存点所在函数中，在保存后被修改过的非 <code>volatile</code> 自动局部变量，跳回后的值可能不确定；不能把旧寄存器恢复误当成可靠的变量回滚。</li>
@@ -291,13 +335,13 @@
 <li>从信号处理函数恢复时，<code>sigsetjmp(env, 1)</code> 与 <code>siglongjmp</code> 可以保存、恢复信号屏蔽集合；普通 <code>setjmp</code> 不可移植地保证这一点。</li>
 <li>课件 Ctrl-C 重新开始示例是在同一进程内回到保存点，不是重新 <code>exec</code>，也不是重置所有状态。从处理函数跳走还涉及被打断函数的安全性，不能把它作为任意代码的通用异常处理替代品。</li>
 </ul>
-<h2 id="section-21">复习时自己走一遍<a class="anchor" href="#section-21" aria-label="链接到本节">#</a></h2>
+<h2 id="section-22">复习时自己走一遍<a class="anchor" href="#section-22" aria-label="链接到本节">#</a></h2>
 <ul>
 <li>后台子退出：事件产生 → <code>SIGCHLD</code> 待处理 → 解除屏蔽 → 处理函数循环回收 → Shell 继续读命令。</li>
 <li>作业表竞态：画出“子退出、父登记、处理函数删除”的先后关系，说明屏蔽保护的是哪两步。</li>
 <li>信号等待：指出检查条件与入睡之间是否存在空隙，说明为什么需要循环。</li>
 <li>非局部跳转：标出保存点所属函数是否还活着、恢复后的返回值、被跳过的清理，以及不能保证恢复的变量。</li>
 </ul>
-<h2 id="section-22">来源与核对说明<a class="anchor" href="#section-22" aria-label="链接到本节">#</a></h2>
+<h2 id="section-23">来源与核对说明<a class="anchor" href="#section-23" aria-label="链接到本节">#</a></h2>
 <p>主体对应课件 pp.5–20（Shell）、23–48（信号）、49–63（安全与同步）、65–72（非局部跳转）。平台差异及标准／实时信号边界参考 <a href="https://man7.org/linux/man-pages/man7/signal.7.html">Linux signal(7)</a>。课件的教学模型与实际接口限制在相关段落分开说明。</p>
-<div class="pager"><a href="16-ecf-processes.html">上一章<br>16 · 异常控制流与进程</a><a href="18-system-io.html">下一章<br>18 · 系统级 I/O：文件、共享与缓冲</a></div><footer>理解表示，追踪执行。<span><a href="14-coverage.html">资料来源与覆盖范围</a></span></footer></main><aside aria-label="本页目录"><div class="nav-label">本页内容</div><a href="#section-1">先把本章的问题连起来</a><a href="#section-2">Shell 怎样运行一条命令</a><a href="#section-3">Shell 是普通应用程序</a><a href="#section-4">从输入到下一次提示符</a><a href="#section-5">信号：通知、等待处理和实际处理</a><a href="#section-6">三个动作不要混在一起</a><a href="#section-7">标准信号不是事件计数器</a><a href="#section-8">常用信号及默认动作</a><a href="#section-9">发送目标：一个进程还是一个进程组</a><a href="#section-10">安装处理函数与临时屏蔽</a><a href="#section-11">处理函数怎样写才可靠</a><a href="#section-12">为什么 printf 和 malloc 不适合放进去</a><a href="#section-13">回收子进程：通知一次，检查到没有为止</a><a href="#section-14">fork 与作业表：为什么屏蔽必须提前</a><a href="#section-15">等待信号：为什么需要 sigsuspend</a><a href="#section-16">两种看似可行的等待为什么不够</a><a href="#section-17">正确过程：保护检查，把解除屏蔽与入睡合在一起</a><a href="#section-18">非局部跳转：直接回到仍然有效的调用现场</a><a href="#section-19">保存与恢复什么</a><a href="#section-20">必须守住的边界</a><a href="#section-21">复习时自己走一遍</a><a href="#section-22">来源与核对说明</a><a href="#main">回到顶部 ↑</a></aside></div><script src="app.js?v=8c97512934a3"></script></body></html>
+<div class="pager"><a href="16-ecf-processes.html">上一章<br>16 · 异常控制流与进程</a><a href="18-system-io.html">下一章<br>18 · 系统级 I/O：文件、共享与缓冲</a></div><footer>理解表示，追踪执行。<span><a href="14-coverage.html">资料来源与覆盖范围</a></span></footer></main><aside aria-label="本页目录"><div class="nav-label">本页内容</div><a href="#section-1">先把本章的问题连起来</a><a href="#section-2">Shell 怎样运行一条命令</a><a href="#section-3">Shell 是普通应用程序</a><a href="#section-4">从输入到下一次提示符</a><a href="#section-5">信号：通知、等待处理和实际处理</a><a href="#section-6">三个动作不要混在一起</a><a href="#section-7">标准信号不是事件计数器</a><a href="#section-8">常用信号及默认动作</a><a href="#section-9">发送目标：一个进程还是一个进程组</a><a href="#section-10">安装处理函数与临时屏蔽</a><a href="#section-11">处理函数怎样写才可靠</a><a href="#section-12">为什么 printf 和 malloc 不适合放进去</a><a href="#section-13">回收子进程：通知一次，检查到没有为止</a><a href="#section-14">fork 与作业表：为什么屏蔽必须提前</a><a href="#section-15">等待信号：为什么需要 sigsuspend</a><a href="#section-16">两种看似可行的等待为什么不够</a><a href="#section-17">正确过程：保护检查，把解除屏蔽与入睡合在一起</a><a href="#section-18">把一次前台作业的登记、等待和回收串起来</a><a href="#section-19">非局部跳转：直接回到仍然有效的调用现场</a><a href="#section-20">保存与恢复什么</a><a href="#section-21">必须守住的边界</a><a href="#section-22">复习时自己走一遍</a><a href="#section-23">来源与核对说明</a><a href="#main">回到顶部 ↑</a></aside></div><script src="app.js?v=8c97512934a3"></script></body></html>

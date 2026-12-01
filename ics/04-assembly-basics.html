@@ -1,12 +1,20 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>04 · 机器级编程基础 · ZJZJ / ICS</title><meta name="description" content="北京大学 ICS 复习手册：课程知识、公式推导、边界情况、小班拓展与往年题导航。"><link rel="stylesheet" href="katex/katex.min.css"><link rel="stylesheet" href="style.css?v=529276fe0694"><link rel="icon" href="favicon.svg" type="image/svg+xml"></head><body class=""><a class="skip" href="#main">跳到正文</a><header><a class="brand" href="index.html">ZJZJ<span> / ICS NOTES</span></a><div class="header-right"><a href="https://blog.zjzj.work/">学习空间</a><a href="all.html">整本阅读</a><button type="button" onclick="window.print()">打印</button><button id="menu" aria-expanded="false" aria-controls="chapters">目录</button></div></header><div class="layout"><nav id="chapters" aria-label="章节目录"><div class="nav-label">2026 · 复习手册</div><a  href="00-guide.html">复习范围与使用说明</a><a  href="01-overview.html">01 · 系统概述与基本模型</a><a  href="02-integers.html">02 · 位、字节与整数</a><a  href="03-floating-point.html">03 · 浮点表示、舍入与运算</a><a aria-current=page href="04-assembly-basics.html">04 · 机器级编程基础</a><a  href="05-control.html">05 · 条件码、分支、循环与 switch</a><a  href="06-procedures.html">06 · 过程调用、栈与 ABI</a><a  href="07-data.html">07 · 数组、结构体、指针与浮点汇编</a><a  href="08-advanced.html">08 · 机器级进阶与内存安全</a><a  href="09-isa-logic.html">09 · Y86-64 指令集与逻辑设计</a><a  href="10-sequential.html">10 · SEQ 顺序处理器与 HCL 控制</a><a  href="11-pipeline.html">11 · PIPE 流水线与冒险控制</a><a  href="12-memory-hierarchy.html">12 · 存储技术、局部性与存储层次</a><a  href="13-cache-memories.html">13 · Cache 组织、访问与局部性优化</a><a  href="14-optimization.html">14 · 程序优化、依赖链与指令级并行</a><a  href="15-linking.html">15 · 链接、目标文件与库</a><a  href="16-ecf-processes.html">16 · 异常控制流与进程</a><a  href="17-signals.html">17 · 信号与非局部跳转</a><a  href="18-system-io.html">18 · 系统级 I/O：文件、共享与缓冲</a><a  href="19-virtual-memory.html">19 · 虚拟内存：从地址到物理页</a><a  href="20-memory-systems.html">20 · 虚拟内存系统与内存映射</a><a  href="21-dynamic-memory.html">21 · 动态内存分配</a><a  href="11-quiz01.html">附录 A · 第一次测验答案回查</a><a  href="12-past-papers.html">附录 B · 往年题与勘误</a><a  href="13-seminars.html">附录 C · 小班研讨与作业</a><a  href="14-coverage.html">附录 D · 课件覆盖索引与来源</a><a  href="15-quiz02.html">附录 E · 第二次测验分章习题</a><div class="nav-foot">依据本地课件与公开题库<br>更新于 2026.12.01</div></nav><main id="main"><div class="eyebrow">COMPUTER SYSTEMS · PEKING UNIVERSITY</div><h1>04 · 机器级编程基础</h1>
+<p>读一条汇编指令时，依次确定操作数宽度、有效地址和实际改写的位置。</p>
 <p>来源：第 4 讲；第 5 讲 pp.2～8；小班第 4 讲；教材 §3.1～3.5。</p>
 <h2 id="section-1">历史与抽象层次<a class="anchor" href="#section-1" aria-label="链接到本节">#</a></h2>
 <p>x86 经 8086 的 16 位、80386 的 IA-32 32 位，发展到 x86-64；AMD64 是对 x86 的 64 位扩展，Intel 的 Itanium/IA-64 是不同路线，不能把 IA-64 当作 x86-64 的别名。历史兼容性解释了寄存器别名与多种指令形式。课件中 Coffee Lake 等参数是历史案例，不是 2026 年最新硬件。</p>
 <p>机器码是处理器解码的字节；汇编是可读表示。x86 指令变长，反汇编必须从正确的边界开始。ISA 规定可见语义，不要求“每条指令都只用一个时钟周期”。</p>
-<h2 id="section-2">AT&amp;T 语法<a class="anchor" href="#section-2" aria-label="链接到本节">#</a></h2>
+<h3 id="section-2">同一个操作数，为什么有时还需要知道内存内容？<a class="anchor" href="#section-2" aria-label="链接到本节">#</a></h3>
+<p>设 <code>%rdx=0x1000</code>、<code>%rcx=3</code>，表达式 <code>0x10(%rdx,%rcx,8)</code> 给出的地址是 <code>0x1000 + 3 × 8 + 0x10 = 0x1028</code>。读指令时继续问两步。</p>
+<ol>
+<li>若指令是 <code>leaq 0x10(%rdx,%rcx,8), %rax</code>，地址算出来就可以填答案，结果为 <code>0x1028</code>。</li>
+<li>换成 <code>movq 0x10(%rdx,%rcx,8), %rax</code>，还要从这个地址读 8 字节。若只有寄存器初值，就只能写出读取的位置。</li>
+<li>换成 <code>movl 0x10(%rdx,%rcx,8), %eax</code>，地址计算仍相同，但只读 4 字节，并将目的寄存器 <code>%rax</code> 的高 32 位清零。</li>
+</ol>
+<h2 id="section-3">AT&amp;T 语法<a class="anchor" href="#section-3" aria-label="链接到本节">#</a></h2>
 <p><code>指令 源,目的</code>；寄存器加 <code>%</code>，立即数加 <code>$</code>，内存由地址表达式表示。<code>movq $8,%rax</code> 写常数，<code>movq 8,%rax</code> 读取绝对地址 8 的内存，含义完全不同。Intel 语法常是目的在前，不可混读。</p>
 <p>后缀 b/w/l/q 对应 1/2/4/8 字节；l 是 longword，q 是 quadword。能从寄存器确定宽度时汇编器可能接受省略后缀；仅有立即数和内存时应明确宽度。寄存器名字必须匹配操作宽度，例如 <code>movq %eax,%rbx</code> 不合法。</p>
-<h2 id="section-3">全部通用寄存器与局部访问<a class="anchor" href="#section-3" aria-label="链接到本节">#</a></h2>
+<h2 id="section-4">全部通用寄存器与局部访问<a class="anchor" href="#section-4" aria-label="链接到本节">#</a></h2>
 <div class="table-scroll"><table>
 <thead>
 <tr>
@@ -39,7 +47,7 @@
 </table></div>
 <p>历史高字节 ah/bh/ch/dh 是对应低 16 位的高 8 位，不能与需要 REX 前缀的某些操作数组合使用。</p>
 <p><strong>写 32 位通用寄存器会清零对应 64 位寄存器高 32 位；写 8/16 位通常保留其他位</strong>。若 rax 原为 FFFFFFFFFFFFFFFF，<code>movb $1,%al</code> 后为 FFFFFFFFFFFFFF01；<code>movl $1,%eax</code> 后为 0000000000000001。读取 eax 不会自行改写 rax。</p>
-<h2 id="section-4">寻址与 LEA<a class="anchor" href="#section-4" aria-label="链接到本节">#</a></h2>
+<h2 id="section-5">寻址与 LEA<a class="anchor" href="#section-5" aria-label="链接到本节">#</a></h2>
 <p>地址操作数 <code>D(Rb,Ri,S)</code> 的有效地址为：</p>
 <div class="math block">
 <span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mrow><mi mathvariant="normal">E</mi><mi mathvariant="normal">A</mi></mrow><mo>=</mo><mi>D</mi><mo>+</mo><mi>R</mi><mo stretchy="false">[</mo><msub><mi>R</mi><mi>b</mi></msub><mo stretchy="false">]</mo><mo>+</mo><mi>S</mi><mo>⋅</mo><mi>R</mi><mo stretchy="false">[</mo><msub><mi>R</mi><mi>i</mi></msub><mo stretchy="false">]</mo><mo separator="true">,</mo><mspace width="2em"/><mi>S</mi><mo>∈</mo><mo stretchy="false">{</mo><mn>1</mn><mo separator="true">,</mo><mn>2</mn><mo separator="true">,</mo><mn>4</mn><mo separator="true">,</mo><mn>8</mn><mo stretchy="false">}</mo><mi mathvariant="normal">.</mi></mrow><annotation encoding="application/x-tex">\mathrm{EA}=D+R[R_b]+S\cdot R[R_i],\qquad S\in\{1,2,4,8\}.</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathrm">EA</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mopen">[</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0077em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">b</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">]</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mopen">[</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0077em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">]</span><span class="mpunct">,</span><span class="mspace" style="margin-right:2em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">{</span><span class="mord">1</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">2</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">4</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">8</span><span class="mclose">}</span><span class="mord">.</span></span></span></span></span>
@@ -53,7 +61,7 @@
 <li><code>leaq (%rax,%rax,4),%rdx</code> 是乘 5 的整数计算；LEA 的输入无需一定是有效指针。</li>
 <li>RIP 相对寻址用于位置无关的代码和全局数据访问；以具体指令给出的 next RIP 与位移算地址。</li>
 </ul>
-<h2 id="section-5">数据传送和扩展<a class="anchor" href="#section-5" aria-label="链接到本节">#</a></h2>
+<h2 id="section-6">数据传送和扩展<a class="anchor" href="#section-6" aria-label="链接到本节">#</a></h2>
 <p>普通 mov 支持立即数→寄存器/内存、寄存器→寄存器/内存、内存→寄存器，不支持两个显式内存操作数直接相搬，也不能以立即数为目的。</p>
 <div class="table-scroll"><table>
 <thead>
@@ -90,7 +98,7 @@
 </tbody>
 </table></div>
 <p>没有必要用 <code>movzlq</code> 做 32→64 零扩展，写 32 位寄存器自然清高位。<code>movq</code> 的常见立即数形式使用可符号扩展的 imm32，不能无条件认为任意 64 位立即数都能编码在此形式中；汇编器可能选择其他编码。</p>
-<h2 id="section-6">算术与逻辑指令<a class="anchor" href="#section-6" aria-label="链接到本节">#</a></h2>
+<h2 id="section-7">算术与逻辑指令<a class="anchor" href="#section-7" aria-label="链接到本节">#</a></h2>
 <p><code>add S,D</code> 得到 D+S；<code>sub S,D</code> 得到 D-S；二/三操作数 <code>imul</code> 保留目标宽度内的积。<code>inc/dec</code> 加减 1；<code>neg</code> 求补码负值；<code>not</code> 按位取反。<code>and/or/xor</code> 位运算，<code>sal/shl</code> 左移，<code>sar</code> 算术右移，<code>shr</code> 逻辑右移。</p>
 <p>变量移位计数通常放在 <code>%cl</code>；64 位移位指令使用计数低 6 位、32 位用低 5 位。这是指令规则，不改变 C 的越界移位规定。</p>
 <div class="table-scroll"><table>
@@ -124,7 +132,7 @@
 </tbody>
 </table></div>
 <p>不要把乘除法后的所有标志都当成可用比较结果；例如 imul 主要通过 CF/OF 指示截断，除法后相关算术标志未定义。</p>
-<h3 id="section-7">逐条看数据结果与条件码<a class="anchor" href="#section-7" aria-label="链接到本节">#</a></h3>
+<h3 id="section-8">逐条看数据结果与条件码<a class="anchor" href="#section-8" aria-label="链接到本节">#</a></h3>
 <p>下表各行独立从 <code>%rax=10</code>、<code>%rbx=3</code> 开始，AT&amp;T 的源在前、目的在后：</p>
 <div class="table-scroll"><table>
 <thead>
@@ -164,7 +172,7 @@
 </table></div>
 <p><code>inc</code> 与 <code>add $1</code> 的数据结果相同，但只有前者保留 CF。<code>cmp S,D</code> 对应比较 D 与 S，不要把减法方向反过来。</p>
 <p><code>neg</code> 算 <code>0-D</code>，<code>not</code> 算逐位取反。例如 8 位 5=<code>00000101</code>：neg 得 <code>11111011</code>（−5），not 得 <code>11111010</code>（−6）。neg 原操作数非零时 CF=1；最小负数取负位模式不变且 OF=1。not 不修改标志。</p>
-<h3 id="section-8">二／三操作数乘法与判零<a class="anchor" href="#section-8" aria-label="链接到本节">#</a></h3>
+<h3 id="section-9">二／三操作数乘法与判零<a class="anchor" href="#section-9" aria-label="链接到本节">#</a></h3>
 <pre><code class="language-asm"><span class="tok-nf">imulq</span><span class="tok-w"> </span><span class="tok-nv">%rbx</span><span class="tok-p">,</span><span class="tok-nv">%rax</span><span class="tok-w">       </span><span class="tok-c1"># 旧 rax * rbx，保留低 64 位</span>
 <span class="tok-nf">imulq</span><span class="tok-w"> </span><span class="tok-no">$7</span><span class="tok-p">,</span><span class="tok-nv">%rbx</span><span class="tok-p">,</span><span class="tok-nv">%rax</span><span class="tok-w">    </span><span class="tok-c1"># 7 * rbx，保留低 64 位；不用旧 rax</span>
 </code></pre>
@@ -174,7 +182,7 @@
 <span class="tok-nf">je</span><span class="tok-w"> </span><span class="tok-no">zero</span><span class="tok-w">              </span><span class="tok-c1"># 判断保留下来的低 64 位是否为零</span>
 </code></pre>
 <p>这不是判断无限精度乘积是否为零。单操作数 imul 的完整积规则见下一节。</p>
-<h3 id="section-9">位运算与不写回的 test<a class="anchor" href="#section-9" aria-label="链接到本节">#</a></h3>
+<h3 id="section-10">位运算与不写回的 test<a class="anchor" href="#section-10" aria-label="链接到本节">#</a></h3>
 <pre><code class="language-asm"><span class="tok-nf">andq</span><span class="tok-w"> </span><span class="tok-no">$15</span><span class="tok-p">,</span><span class="tok-nv">%rax</span><span class="tok-w">        </span><span class="tok-c1"># 保留低 4 位</span>
 <span class="tok-nf">orq</span><span class="tok-w">  </span><span class="tok-no">$1</span><span class="tok-p">,</span><span class="tok-nv">%rax</span><span class="tok-w">         </span><span class="tok-c1"># 最低位置 1</span>
 <span class="tok-nf">xorq</span><span class="tok-w"> </span><span class="tok-no">$1</span><span class="tok-p">,</span><span class="tok-nv">%rax</span><span class="tok-w">         </span><span class="tok-c1"># 最低位翻转</span>
@@ -182,7 +190,7 @@
 <span class="tok-nf">testq</span><span class="tok-w"> </span><span class="tok-nv">%rax</span><span class="tok-p">,</span><span class="tok-nv">%rax</span><span class="tok-w">      </span><span class="tok-c1"># 按 rax &amp; rax 更新标志，rax 不变</span>
 </code></pre>
 <p>AND 两位都为 1 才为 1；OR 至少一位为 1 即为 1；XOR 两位不同才为 1。test 与 and 的关系类似 cmp 与 sub：计算标志但不写回。上述逻辑指令的 AF 未定义，不要把“更新标志”理解成每个标志都有可用值。</p>
-<h3 id="section-10">移位计数、右移舍入与标志<a class="anchor" href="#section-10" aria-label="链接到本节">#</a></h3>
+<h3 id="section-11">移位计数、右移舍入与标志<a class="anchor" href="#section-11" aria-label="链接到本节">#</a></h3>
 <p>sal 与 shl 是同一种左移。8 位 <code>11111000</code>（−8）右移 1 位：sar 得 <code>11111100</code>（−4），shr 得 <code>01111100</code>（124）。sar 对负数向下取整，故 −7 算术右移 1 位为 −4，而 C 的 <code>-7/2</code> 为 −3。</p>
 <p>传统标量移位的计数来自立即数或 <code>%cl</code>：<code>salq $3,%rax</code>、<code>salq %cl,%rax</code>。64 位操作用计数低 6 位，8/16/32 位操作用低 5 位。cl=64 时 salq 的有效计数为 0，cl=65 时为 1；这是指令规则，不能让 C 中 <code>x&lt;&lt;64</code>（64 位 x）变合法。</p>
 <div class="table-scroll"><table>
@@ -235,7 +243,7 @@
 </tbody>
 </table></div>
 <p>这些是传统 SAL/SAR/SHL/SHR 的规则，不推广到其他指令族。<code>div/idiv</code> 后 CF/OF/SF/ZF/AF/PF 均未定义，检查商也需另做 cmp/test。依据：<a href="https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html">Intel 指令手册，卷 2</a>。</p>
-<h2 id="section-11">双倍宽乘除<a class="anchor" href="#section-11" aria-label="链接到本节">#</a></h2>
+<h2 id="section-12">双倍宽乘除<a class="anchor" href="#section-12" aria-label="链接到本节">#</a></h2>
 <p>64 位单操作数 <code>mulq S</code>：无符号 <code>rdx:rax = rax*S</code>；<code>imulq S</code>：有符号的 128 位乘积。二操作数 <code>imulq S,D</code> 与单操作数形式不同，不能混淆隐含寄存器。</p>
 <p><code>divq S</code>/<code>idivq S</code> 用 rdx:rax 作为 128 位被除数，商写 rax、余数写 rdx。无符号 64 位被除数通常先清 rdx；有符号先 <code>cqto</code>。除数为零或商超出目标寄存器范围触发除法异常；<code>TMin / -1</code> 是常见边界。idiv 商向零截断，余数与被除数同号或为零。</p>
 <pre><code class="language-asm"><span class="tok-c1"># long x / long y，x 在 rdi，y 在 rsi</span>
@@ -243,7 +251,7 @@
 <span class="tok-nf">cqto</span>
 <span class="tok-nf">idivq</span><span class="tok-w"> </span><span class="tok-nv">%rsi</span><span class="tok-w">          </span><span class="tok-c1"># 商 rax，余数 rdx</span>
 </code></pre>
-<h2 id="section-12">解读代码的方法<a class="anchor" href="#section-12" aria-label="链接到本节">#</a></h2>
+<h2 id="section-13">解读代码的方法<a class="anchor" href="#section-13" aria-label="链接到本节">#</a></h2>
 <p>为每个寄存器写一个符号表达式，逐条替换；只在内存读写时引入 <code>M[address]</code>。例如：</p>
 <pre><code class="language-asm"><span class="tok-nf">leaq</span><span class="tok-w"> </span><span class="tok-p">(</span><span class="tok-nv">%rdi</span><span class="tok-p">,</span><span class="tok-nv">%rdi</span><span class="tok-p">,</span><span class="tok-mi">2</span><span class="tok-p">),</span><span class="tok-w"> </span><span class="tok-nv">%rax</span><span class="tok-w">    </span><span class="tok-c1"># 3*x</span>
 <span class="tok-nf">leaq</span><span class="tok-w"> </span><span class="tok-p">(</span><span class="tok-nv">%rax</span><span class="tok-p">,</span><span class="tok-nv">%rsi</span><span class="tok-p">,</span><span class="tok-mi">4</span><span class="tok-p">),</span><span class="tok-w"> </span><span class="tok-nv">%rax</span><span class="tok-w">    </span><span class="tok-c1"># 3*x + 4*y</span>
@@ -251,6 +259,6 @@
 <span class="tok-nf">ret</span>
 </code></pre>
 <p>计数访问时先看题目是否排除取指。<code>movq (%rdi),%rax</code> 有地址寄存器读取、数据寄存器写入和一次数据内存读取；与“几个操作数”不是同一个计数口径。2025 阶段卷 swap 四条 mov 按其口径共 8 次通用寄存器访问、4 次数据内存访问。</p>
-<h2 id="section-13">自检<a class="anchor" href="#section-13" aria-label="链接到本节">#</a></h2>
+<h2 id="section-14">自检<a class="anchor" href="#section-14" aria-label="链接到本节">#</a></h2>
 <p>能检查任意 mov 是否有非法操作数组合；区分地址计算和解引用；追踪子寄存器写入；解释乘除的隐含寄存器；把复杂算式还原为 C，并保留类型/溢出的前提。教材作业 3.58、3.59。</p>
-<div class="pager"><a href="03-floating-point.html">上一章<br>03 · 浮点表示、舍入与运算</a><a href="05-control.html">下一章<br>05 · 条件码、分支、循环与 switch</a></div><footer>理解表示，追踪执行。<span><a href="14-coverage.html">资料来源与覆盖范围</a></span></footer></main><aside aria-label="本页目录"><div class="nav-label">本页内容</div><a href="#section-1">历史与抽象层次</a><a href="#section-2">AT&amp;T 语法</a><a href="#section-3">全部通用寄存器与局部访问</a><a href="#section-4">寻址与 LEA</a><a href="#section-5">数据传送和扩展</a><a href="#section-6">算术与逻辑指令</a><a href="#section-7">逐条看数据结果与条件码</a><a href="#section-8">二／三操作数乘法与判零</a><a href="#section-9">位运算与不写回的 test</a><a href="#section-10">移位计数、右移舍入与标志</a><a href="#section-11">双倍宽乘除</a><a href="#section-12">解读代码的方法</a><a href="#section-13">自检</a><a href="#main">回到顶部 ↑</a></aside></div><script src="app.js?v=8c97512934a3"></script></body></html>
+<div class="pager"><a href="03-floating-point.html">上一章<br>03 · 浮点表示、舍入与运算</a><a href="05-control.html">下一章<br>05 · 条件码、分支、循环与 switch</a></div><footer>理解表示，追踪执行。<span><a href="14-coverage.html">资料来源与覆盖范围</a></span></footer></main><aside aria-label="本页目录"><div class="nav-label">本页内容</div><a href="#section-1">历史与抽象层次</a><a href="#section-2">同一个操作数，为什么有时还需要知道内存内容？</a><a href="#section-3">AT&amp;T 语法</a><a href="#section-4">全部通用寄存器与局部访问</a><a href="#section-5">寻址与 LEA</a><a href="#section-6">数据传送和扩展</a><a href="#section-7">算术与逻辑指令</a><a href="#section-8">逐条看数据结果与条件码</a><a href="#section-9">二／三操作数乘法与判零</a><a href="#section-10">位运算与不写回的 test</a><a href="#section-11">移位计数、右移舍入与标志</a><a href="#section-12">双倍宽乘除</a><a href="#section-13">解读代码的方法</a><a href="#section-14">自检</a><a href="#main">回到顶部 ↑</a></aside></div><script src="app.js?v=8c97512934a3"></script></body></html>
