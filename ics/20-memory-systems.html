@@ -1,0 +1,369 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>20 · 虚拟内存系统与内存映射 · ZJZJ / ICS</title><meta name="description" content="北京大学 ICS 复习手册：课程知识、公式推导、边界情况、小班拓展与往年题导航。"><link rel="stylesheet" href="katex/katex.min.css"><link rel="stylesheet" href="style.css?v=529276fe0694"><link rel="icon" href="favicon.svg" type="image/svg+xml"></head><body class=""><a class="skip" href="#main">跳到正文</a><header><a class="brand" href="index.html">ZJZJ<span> / ICS NOTES</span></a><div class="header-right"><a href="https://blog.zjzj.work/">学习空间</a><a href="all.html">整本阅读</a><button type="button" onclick="window.print()">打印</button><button id="menu" aria-expanded="false" aria-controls="chapters">目录</button></div></header><div class="layout"><nav id="chapters" aria-label="章节目录"><div class="nav-label">2026 · 复习手册</div><a  href="00-guide.html">复习范围与使用说明</a><a  href="01-overview.html">01 · 系统概述与基本模型</a><a  href="02-integers.html">02 · 位、字节与整数</a><a  href="03-floating-point.html">03 · 浮点表示、舍入与运算</a><a  href="04-assembly-basics.html">04 · 机器级编程基础</a><a  href="05-control.html">05 · 条件码、分支、循环与 switch</a><a  href="06-procedures.html">06 · 过程调用、栈与 ABI</a><a  href="07-data.html">07 · 数组、结构体、指针与浮点汇编</a><a  href="08-advanced.html">08 · 机器级进阶与内存安全</a><a  href="09-isa-logic.html">09 · Y86-64 指令集与逻辑设计</a><a  href="10-sequential.html">10 · SEQ 顺序处理器与 HCL 控制</a><a  href="11-pipeline.html">11 · PIPE 流水线与冒险控制</a><a  href="12-memory-hierarchy.html">12 · 存储技术、局部性与存储层次</a><a  href="13-cache-memories.html">13 · Cache 组织、访问与局部性优化</a><a  href="14-optimization.html">14 · 程序优化、依赖链与指令级并行</a><a  href="15-linking.html">15 · 链接、目标文件与库</a><a  href="16-ecf-processes.html">16 · 异常控制流与进程</a><a  href="17-signals.html">17 · 信号与非局部跳转</a><a  href="18-system-io.html">18 · 系统级 I/O：文件、共享与缓冲</a><a  href="19-virtual-memory.html">19 · 虚拟内存：从地址到物理页</a><a aria-current=page href="20-memory-systems.html">20 · 虚拟内存系统与内存映射</a><a  href="21-dynamic-memory.html">21 · 动态内存分配</a><a  href="11-quiz01.html">附录 A · 第一次测验答案回查</a><a  href="12-past-papers.html">附录 B · 往年题与勘误</a><a  href="13-seminars.html">附录 C · 小班研讨与作业</a><a  href="14-coverage.html">附录 D · 课件覆盖索引与来源</a><a  href="15-quiz02.html">附录 E · 第二次测验分章习题</a><div class="nav-foot">依据本地课件与公开题库<br>更新于 2026.12.01</div></nav><main id="main"><div class="eyebrow">COMPUTER SYSTEMS · PEKING UNIVERSITY</div><h1>20 · 虚拟内存系统与内存映射</h1>
+<p>依据 2026-11-26 第 20 讲全部 61 页整理，包括最后的实验补充。本章先把第 19 讲的公式放进实际数值，再解释页表、Linux 内存区域、写时复制和 <code>mmap</code> 如何共同工作。</p>
+<h2 id="section-1">先回答上一讲留下的四个问题<a class="anchor" href="#section-1" aria-label="链接到本节">#</a></h2>
+<ul>
+<li><strong>页表也要读内存，会不会很慢？</strong> 页表项可被普通缓存缓存；TLB 直接保存常用转换结果，命中时不必重新逐级读页表。</li>
+<li><strong>TLB 未命中是不是去磁盘？</strong> 先查内存中的页表；只要页已经驻留，通常不需要准备新页面。数据的 Cache 是否命中还要另判断。</li>
+<li><strong>地址范围那么大，页表放得下吗？</strong> 多级表只为用到的范围建立必要下层表，省去大段空白地址对应的完整数组。</li>
+<li><strong>换进程后旧 TLB 会不会用错？</strong> 切换地址空间时需要失效相关条目，或者利用地址空间标识区分。ASID/PCID 是硬件使用的标识概念，不必等于操作系统显示的 PID；不能只靠虚拟页号识别所有进程。</li>
+</ul>
+<h2 id="section-2">小型内存系统：先把所有位数算出来<a class="anchor" href="#section-2" aria-label="链接到本节">#</a></h2>
+<p>课件模型：虚拟地址14位，物理地址12位，每页64字节；TLB 共16项、四路组相联；数据缓存直接映射，共16行，每行4字节。</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>计算</th>
+<th>位数</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>页内偏移 VPO/PPO</td>
+<td><span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mrow><mi>log</mi><mo>⁡</mo></mrow><mn>2</mn></msub><mn>64</mn></mrow><annotation encoding="application/x-tex">\log_2 64</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.9386em;vertical-align:-0.2441em;"></span><span class="mop"><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.207em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">64</span></span></span></span></span></td>
+<td>6</td>
+</tr>
+<tr>
+<td>虚拟页号 VPN</td>
+<td><span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>14</mn><mo>−</mo><mn>6</mn></mrow><annotation encoding="application/x-tex">14-6</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">14</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">6</span></span></span></span></span></td>
+<td>8</td>
+</tr>
+<tr>
+<td>物理页号 PPN</td>
+<td><span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>12</mn><mo>−</mo><mn>6</mn></mrow><annotation encoding="application/x-tex">12-6</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">12</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">6</span></span></span></span></span></td>
+<td>6</td>
+</tr>
+<tr>
+<td>TLB 组号 TLBI</td>
+<td><span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mrow><mi>log</mi><mo>⁡</mo></mrow><mn>2</mn></msub><mo stretchy="false">(</mo><mn>16</mn><mi mathvariant="normal">/</mi><mn>4</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\log_2(16/4)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop"><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.207em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord">16/4</span><span class="mclose">)</span></span></span></span></span></td>
+<td>2</td>
+</tr>
+<tr>
+<td>TLB 标记 TLBT</td>
+<td><span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8</mn><mo>−</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">8-2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">2</span></span></span></span></span></td>
+<td>6</td>
+</tr>
+<tr>
+<td>Cache 块内偏移 CO</td>
+<td><span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mrow><mi>log</mi><mo>⁡</mo></mrow><mn>2</mn></msub><mn>4</mn></mrow><annotation encoding="application/x-tex">\log_2 4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.9386em;vertical-align:-0.2441em;"></span><span class="mop"><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.207em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">4</span></span></span></span></span></td>
+<td>2</td>
+</tr>
+<tr>
+<td>Cache 组号 CI</td>
+<td><span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mrow><mi>log</mi><mo>⁡</mo></mrow><mn>2</mn></msub><mn>16</mn></mrow><annotation encoding="application/x-tex">\log_2 16</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.9386em;vertical-align:-0.2441em;"></span><span class="mop"><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.207em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">16</span></span></span></span></span></td>
+<td>4</td>
+</tr>
+<tr>
+<td>Cache 标记 CT</td>
+<td><span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>12</mn><mo>−</mo><mn>4</mn><mo>−</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">12-4-2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">12</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">2</span></span></span></span></span></td>
+<td>6</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>虚拟地址按 <code>TLBT / TLBI / VPO</code> 拆成6、2、6位。</li>
+<li>转换后物理地址按 <code>CT / CI / CO</code> 拆成6、4、2位。</li>
+<li>这个特定例子里 <code>CT</code> 恰好等于 <code>PPN</code>，因为缓存总数据容量与页大小都是64字节；不能把这个巧合推广到任意系统。</li>
+<li>查 TLB 时用虚拟页号，查物理标记的数据缓存时用物理地址；从头到尾只拿一个地址切字段会做错。</li>
+</ul>
+<h2 id="section-3">三个完整算例：命中、未命中与缺页<a class="anchor" href="#section-3" aria-label="链接到本节">#</a></h2>
+<p>以下表格中的十六进制数均有 <code>0x</code> 前缀。相关记录取自课件 pp.21–28；每个例子按给出的初始表独立分析，不暗中修改下一题的状态。</p>
+<h3 id="section-4">例一：虚拟地址 0x03D4，两次都命中<a class="anchor" href="#section-4" aria-label="链接到本节">#</a></h3>
+<ul>
+<li>页大小为 <code>0x40</code>：<code>0x03D4 = 0x0F × 0x40 + 0x14</code>，所以 VPN=<code>0x0F</code>，VPO=<code>0x14</code>。</li>
+<li>TLB 共4组：<code>0x0F = 3 × 4 + 3</code>，组号3，标记3。</li>
+<li>课件组3中有有效项：标记 <code>0x03</code>，物理页号 <code>0x0D</code>。所以 TLB 命中，权限允许的本例不缺页。</li>
+<li>拼物理地址：<code>0x0D × 0x40 + 0x14 = 0x354</code>。</li>
+<li>再拆缓存：块内偏移0，组号5，标记 <code>0x0D</code>。</li>
+<li>缓存第5行有效、标记也是 <code>0x0D</code>，四字节为 <code>36 72 F0 1D</code>，选择偏移0，返回字节 <code>0x36</code>。</li>
+</ul>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>结果</th>
+<th>为什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>VPN/VPO</td>
+<td><code>0x0F / 0x14</code></td>
+<td>除以64的商和余数</td>
+</tr>
+<tr>
+<td>TLBI/TLBT</td>
+<td><code>0x3 / 0x03</code></td>
+<td>VPN低2位／其余高位</td>
+</tr>
+<tr>
+<td>PPN/PA</td>
+<td><code>0x0D / 0x354</code></td>
+<td>来自有效TLB项，再拼原偏移</td>
+</tr>
+<tr>
+<td>CT/CI/CO</td>
+<td><code>0x0D / 0x5 / 0</code></td>
+<td>按6、4、2位拆物理地址</td>
+</tr>
+<tr>
+<td>数据</td>
+<td><code>0x36</code></td>
+<td>有效、标记相同后选B0</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="section-5">例二：虚拟地址 0x0020，TLB 和 Cache 都未命中<a class="anchor" href="#section-5" aria-label="链接到本节">#</a></h3>
+<ul>
+<li>VPN=<code>0x00</code>，页内偏移=<code>0x20</code>；TLB 组0、标记0。组0没有匹配的有效项，所以先查页表。</li>
+<li>页表 VPN0 有效，给出 PPN=<code>0x28</code>。页已驻留，<strong>没有缺页</strong>，只是 TLB 没保存这条转换。</li>
+<li>物理地址为 <code>0x28 × 0x40 + 0x20 = 0xA20</code>。</li>
+<li>Cache 字段：标记 <code>0x28</code>，组号8，块内偏移0。</li>
+<li>第8行虽然有效，但原标记是 <code>0x24</code>，与 <code>0x28</code> 不同，因此 Cache 未命中；不能把旧行 B0=<code>0x3A</code> 当答案。</li>
+<li>需向下级取对应数据块，更新缓存后再取字节。课件没给目标内存数据，因此具体返回字节<strong>无法由当前表确定</strong>。</li>
+</ul>
+<h3 id="section-6">例三：虚拟地址 0x018F，页不驻留<a class="anchor" href="#section-6" aria-label="链接到本节">#</a></h3>
+<ul>
+<li>VPN=<code>0x06</code>，偏移=<code>0x0F</code>；TLB 组号2，标记1，没有有效匹配。</li>
+<li>查页表发现 VPN6 的有效位为0，在题设合法页面模型下触发缺页，转内核处理。</li>
+<li>尚不知道内核将选哪个物理页，所以 PPN、完整物理地址和 CT 都无法确定，更不能直接读取某一条 Cache 数据。</li>
+<li>本例 CI/CO 的位落在不变的页内偏移中，数值分别可先算为3、3；但只知道这两项仍不足以判断 Cache 命中或返回字节。</li>
+<li>若题目只给有效位0而没说明合法性，还要区分未驻留合法页和无效地址；不能编造一定能从磁盘读回的页面。</li>
+</ul>
+<h3 id="section-7">怎样处理课件最后的综合题<a class="anchor" href="#section-7" aria-label="链接到本节">#</a></h3>
+<ul>
+<li>p.29 使用另一道考试题的地址布局；不能照搬前面14位地址、64字节页的参数。</li>
+<li>已知 <code>0x7E85 → 0x9585</code> 只能在该题给定页大小、表结构下核查页内偏移一致；TLBI/TLBT 也应重新根据组数切分。</li>
+<li>题图是答案片段，缺完整表时不凭空推导被省略的条目。做题通用顺序始终是：参数 → 位宽 → VPN → TLB/页表 → PA → Cache → 数据。</li>
+</ul>
+<h2 id="section-8">Core i7 课件模型：四级页表怎么走<a class="anchor" href="#section-8" aria-label="链接到本节">#</a></h2>
+<h3 id="section-9">这是指定教学配置，不是所有现代 CPU 的固定参数<a class="anchor" href="#section-9" aria-label="链接到本节">#</a></h3>
+<ul>
+<li>课件给出48位有效虚拟地址、4 KiB 页、8字节页表项，以及52位物理地址格式；实际处理器支持的物理位数和页表模式依型号、配置而定。</li>
+<li>每张4 KiB 表可容纳 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4096</mn><mi mathvariant="normal">/</mi><mn>8</mn><mo>=</mo><mn>512</mn><mo>=</mo><msup><mn>2</mn><mn>9</mn></msup></mrow><annotation encoding="application/x-tex">4096/8=512=2^9</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">4096/8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">512</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">9</span></span></span></span></span></span></span></span></span></span></span></span> 项，48位地址拆成 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>9</mn><mo>+</mo><mn>9</mn><mo>+</mo><mn>9</mn><mo>+</mo><mn>9</mn><mo>+</mo><mn>12</mn></mrow><annotation encoding="application/x-tex">9+9+9+9+12</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">9</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">9</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">9</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">9</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">12</span></span></span></span></span> 位。</li>
+<li><code>CR3</code> 提供顶层表基址相关信息；每级用自己的9位下标选项，条目给出下一张表的物理位置，末级给出数据页位置。</li>
+<li>页表是通过物理地址继续访问的，不是每读一级就从头对该页表地址做一遍相同虚拟翻译，因而不会无限递归。</li>
+</ul>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>课件从根到叶的层级</th>
+<th>一项下面覆盖多少地址</th>
+<th>正常4 KiB页路径的一项指向哪里</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>第1级</td>
+<td><span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>512</mn><mn>3</mn></msup><mo>×</mo><mn>4</mn><mtext> KiB</mtext><mo>=</mo><mn>512</mn><mtext> GiB</mtext></mrow><annotation encoding="application/x-tex">512^3\times4\text{ KiB}=512\text{ GiB}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8974em;vertical-align:-0.0833em;"></span><span class="mord">51</span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord">4</span><span class="mord text"><span class="mord"> KiB</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord">512</span><span class="mord text"><span class="mord"> GiB</span></span></span></span></span></span></td>
+<td>第2级表</td>
+</tr>
+<tr>
+<td>第2级</td>
+<td><span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>512</mn><mn>2</mn></msup><mo>×</mo><mn>4</mn><mtext> KiB</mtext><mo>=</mo><mn>1</mn><mtext> GiB</mtext></mrow><annotation encoding="application/x-tex">512^2\times4\text{ KiB}=1\text{ GiB}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8974em;vertical-align:-0.0833em;"></span><span class="mord">51</span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord">4</span><span class="mord text"><span class="mord"> KiB</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord">1</span><span class="mord text"><span class="mord"> GiB</span></span></span></span></span></span></td>
+<td>第3级表</td>
+</tr>
+<tr>
+<td>第3级</td>
+<td><span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>512</mn><mo>×</mo><mn>4</mn><mtext> KiB</mtext><mo>=</mo><mn>2</mn><mtext> MiB</mtext></mrow><annotation encoding="application/x-tex">512\times4\text{ KiB}=2\text{ MiB}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">512</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord">4</span><span class="mord text"><span class="mord"> KiB</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord">2</span><span class="mord text"><span class="mord"> MiB</span></span></span></span></span></span></td>
+<td>第4级表</td>
+</tr>
+<tr>
+<td>第4级</td>
+<td>4 KiB</td>
+<td>数据页</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>“一项覆盖512 GiB”不是说一个表项本身占512 GiB，也不是说立即分配这么多物理内存。</li>
+<li>课件将根称第1级；体系结构文档常从末级向上编号，比较图时要先对齐方向。</li>
+<li>大页可在较高层直接指向数据范围。在 x86-64 常见模式中有2 MiB、以及硬件支持时的1 GiB 大页；课件 p.33 的“4 KB or 4 MB”不应直接套入此四级长模式图。</li>
+</ul>
+<h3 id="section-10">页表项里的位分别控制什么<a class="anchor" href="#section-10" aria-label="链接到本节">#</a></h3>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>含义</th>
+<th>读题时怎样用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>P</td>
+<td>对应下层表或数据页是否在内存</td>
+<td>不是0就无条件允许访问，还要查权限</td>
+</tr>
+<tr>
+<td>R/W</td>
+<td>允许写还是只读</td>
+<td>上级限制也影响下面的页</td>
+</tr>
+<tr>
+<td>U/S</td>
+<td>用户态是否可访问</td>
+<td>内核专用页不能被用户随意读写</td>
+</tr>
+<tr>
+<td>A</td>
+<td>曾被访问的记录位</td>
+<td>硬件置位、系统可用来辅助替换判断</td>
+</tr>
+<tr>
+<td>D</td>
+<td>数据页被写过的脏位</td>
+<td>决定是否需要保留修改；主要看叶级映射</td>
+</tr>
+<tr>
+<td>XD/NX</td>
+<td>禁止从相应页取指执行</td>
+<td>可读不等于可执行</td>
+</tr>
+<tr>
+<td>WT/CD</td>
+<td>缓存策略相关控制</td>
+<td>不能与“页是否驻留”混淆</td>
+</tr>
+<tr>
+<td>PS</td>
+<td>某些上层项是否直接表示大页</td>
+<td>只在允许它的层级解释</td>
+</tr>
+<tr>
+<td>G</td>
+<td>全局映射相关标志</td>
+<td>影响转换失效规则，不等于任意进程可访问</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>物理基址低12位因4 KiB 对齐而为0，所以表项可在这些位置存控制信息；用地址时必须屏蔽标志，不能把完整表项原样当指针。</li>
+<li>访问是否允许由整条页表路径和当前执行模式共同决定；不能只看末级的一个位。</li>
+</ul>
+<h2 id="section-11">TLB 与 L1 能否同时开始查<a class="anchor" href="#section-11" aria-label="链接到本节">#</a></h2>
+<ul>
+<li>课件 L1 数据缓存为32 KiB、8路、64字节一行，所以共有 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>32768</mn><mi mathvariant="normal">/</mi><mo stretchy="false">(</mo><mn>8</mn><mo>×</mo><mn>64</mn><mo stretchy="false">)</mo><mo>=</mo><mn>64</mn></mrow><annotation encoding="application/x-tex">32768/(8\times64)=64</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">32768/</span><span class="mopen">(</span><span class="mord">8</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">64</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">64</span></span></span></span></span> 组，组号6位、块内偏移6位。</li>
+<li>两者共12位，恰好全在4 KiB 页的页内偏移中；这12位地址转换前后不变。</li>
+<li>因而可以一边用虚拟地址低位选 L1 组，一边查 TLB 得到物理页号；随后用<strong>物理标记</strong> 比较，最终确认是不是所需数据。</li>
+<li>这称为“虚拟索引、物理标记”。索引能提前，不表示可以省掉物理标记核对，也不表示整个缓存都是按虚拟地址区分数据。</li>
+<li>在这个常见设计条件下，组号位数加块内偏移位数不超过页内偏移位数，即每一路容量不超过页大小。</li>
+<li>课件还展示分离的指令／数据 L1 缓存与 TLB、统一 L2 和共享 L3。容量与路数是该示例配置，不作为所有 Core i7 的规格背诵。</li>
+</ul>
+<h2 id="section-12">Linux 按区域管理进程地址空间<a class="anchor" href="#section-12" aria-label="链接到本节">#</a></h2>
+<h3 id="section-13">先有区域，再有逐页记录<a class="anchor" href="#section-13" aria-label="链接到本节">#</a></h3>
+<ul>
+<li>一个进程的地址空间可分为代码、只读数据、已初始化数据、<code>.bss</code>、堆、映射区和栈，中间可以有未映射空隙。</li>
+<li><strong>区域</strong> 表示一段用途和权限相近的连续虚拟地址，例如某个文件的只读映射；不是每一字节都单独维护一个对象。</li>
+<li>课件用 <code>task_struct → mm_struct → vm_area_struct</code> 展示进程、地址空间、各区域之间的关系：<code>vm_start/vm_end</code> 定范围，权限和标志定可读写、共享或私有，页表根定转换入口。</li>
+<li>课件链表图用于理解关联；实际 Linux 版本可能采用其他查找结构，不应把 <code>vm_next</code> 链表当成所有版本的实现要求。</li>
+<li>用户不能直接读写图中内核区域。现代内核页表隔离、随机化等会改变具体布局；本章关注管理逻辑。</li>
+</ul>
+<h3 id="section-14">一次缺页，内核要回答什么<a class="anchor" href="#section-14" aria-label="链接到本节">#</a></h3>
+<ul>
+<li><strong>地址在哪个合法区域内？</strong> 普通区域可用半开区间 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>start</mtext><mo>≤</mo><mi>a</mi><mo>&lt;</mo><mtext>end</mtext></mrow><annotation encoding="application/x-tex">\text{start}\le a&lt;\text{end}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.7719em;vertical-align:-0.136em;"></span><span class="mord text"><span class="mord">start</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.5782em;vertical-align:-0.0391em;"></span><span class="mord mathnormal">a</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord text"><span class="mord">end</span></span></span></span></span></span> 判断；不在合法映射且不满足允许扩展等条件时，不能随便给它分配页。</li>
+<li><strong>这次操作是否允许？</strong> 例如向真正只读代码区写入，与对可写私有区触发写时复制，不是同一种处理结果。</li>
+<li><strong>需要准备什么内容？</strong> 文件页、零页、交换回来的页，或者共享页的私有副本。</li>
+<li>完成可修复情况后更新映射、重试原指令；不可修复访问通常向进程报告信号。</li>
+</ul>
+<h2 id="section-15">内存映射：让一个地址区域对应某种内容<a class="anchor" href="#section-15" aria-label="链接到本节">#</a></h2>
+<h3 id="section-16">文件映射与匿名映射<a class="anchor" href="#section-16" aria-label="链接到本节">#</a></h3>
+<ul>
+<li><strong>文件映射</strong>：指定文件的某段字节作为区域的初始内容，程序通过指针访问；第一次触及某页时再按需准备。</li>
+<li><strong>匿名映射</strong>：没有普通文件作为初始内容来源，程序最初看到零。实际系统可先共享只读零页，首次写入才分配私有物理页。</li>
+<li>建立映射不等于立即把全部内容读进 RAM，虚拟范围大小也不等于当前物理占用。</li>
+<li>干净文件页、修改后的共享文件页和私有匿名页，后备处理不一样：不能概括为“所有脏页都写回同一个交换文件”。是否能换出也取决于系统配置。</li>
+</ul>
+<h3 id="section-17">共享与私有是另一条分类轴<a class="anchor" href="#section-17" aria-label="链接到本节">#</a></h3>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>映射方式</th>
+<th>某进程写入后</th>
+<th>常见用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>共享文件映射</td>
+<td>同一映射对象的其他进程可观察修改，修改可回写文件</td>
+<td>共享数据、文件型数据库</td>
+</tr>
+<tr>
+<td>私有文件映射</td>
+<td>本进程的修改不写回原文件，不传播给其他私有映射</td>
+<td>加载程序的私有数据</td>
+</tr>
+<tr>
+<td>共享匿名映射</td>
+<td>共享这块内存的进程可交换数据</td>
+<td>父子进程通信等</td>
+</tr>
+<tr>
+<td>私有匿名映射</td>
+<td>作为进程私有数据；fork 后通常写时复制</td>
+<td>堆、栈相关存储</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>两进程可以用不同虚拟地址映射同一个物理页。访问同一页内相同字节时，页内偏移一致，两个虚拟地址之差是页大小的整数倍。</li>
+<li>共享内存只解决“能看见同一份数据”，不自动解决更新先后、互斥或通知；仍需相应同步。</li>
+</ul>
+<h2 id="section-18">写时复制：先共享，真正写时才分开<a class="anchor" href="#section-18" aria-label="链接到本节">#</a></h2>
+<ul>
+<li><strong>写时复制（COW）</strong> 的目标是保持私有语义，同时避免过早复制还没修改的数据。</li>
+<li>初始时两个私有映射可以指向同一物理页，页表暂时不允许直接写；内核记录这是可进行写时复制的区域。</li>
+<li>A 写入时触发保护故障。内核确认这不是非法写只读代码，而是允许私有写入的情形。</li>
+<li>若仍有其他使用者，分配新页并复制旧内容，让 A 指向新页并可写，B 继续指向旧页；随后重试 A 的写指令。</li>
+<li>如果已只有一个使用者，系统可能直接调整权限而省去复制；“发生 COW”不要求无条件复制每一页。</li>
+<li>例：共享旧页里 <code>x=10</code>，A 执行 <code>x=20</code> 后，A 的私有页为20，B 仍读到10。变化的是映射和物理内容归属，A 的虚拟地址不必变化。</li>
+</ul>
+<h3 id="section-19">再看 fork 与 execve<a class="anchor" href="#section-19" aria-label="链接到本节">#</a></h3>
+<ul>
+<li><code>fork</code> 为子进程建立自己的地址空间管理记录和映射；普通私有可写页通常先共享物理内容，再靠写时复制保持父子独立。</li>
+<li>只读代码本来就可共享；显式共享映射也仍按共享规则存在。不能按课件简化描述推断“fork 把所有区域都改成私有”。</li>
+<li>常见 <code>fork</code> 后立即 <code>execve</code>：子进程很快抛弃旧映像，写时复制避免先复制一大批马上就不用的数据。</li>
+<li><code>execve</code> 成功后替换当前进程的用户地址空间，建立新程序和库的文件映射、匿名数据与栈，准备启动状态；PID 不因它变成新 PID。</li>
+<li><code>.bss</code> 在运行时应为零，不需要在可执行文件中存放同样大的零数组。代码和已初始化数据可按需从文件准备。</li>
+<li>动态链接程序先进入解释器／加载器的启动路径，不能把“设置入口”机械理解为直接执行 C 的 <code>main</code>。</li>
+</ul>
+<h2 id="section-20">mmap 和 munmap：接口的每个参数意味着什么<a class="anchor" href="#section-20" aria-label="链接到本节">#</a></h2>
+<pre><code class="language-c"><span class="tok-cp">#include</span><span class="tok-w"> </span><span class="tok-cpf">&lt;sys/mman.h&gt;</span>
+
+<span class="tok-kt">void</span><span class="tok-w"> </span><span class="tok-o">*</span><span class="tok-nf">mmap</span><span class="tok-p">(</span><span class="tok-kt">void</span><span class="tok-w"> </span><span class="tok-o">*</span><span class="tok-n">addr</span><span class="tok-p">,</span><span class="tok-w"> </span><span class="tok-kt">size_t</span><span class="tok-w"> </span><span class="tok-n">length</span><span class="tok-p">,</span><span class="tok-w"> </span><span class="tok-kt">int</span><span class="tok-w"> </span><span class="tok-n">prot</span><span class="tok-p">,</span>
+<span class="tok-w">           </span><span class="tok-kt">int</span><span class="tok-w"> </span><span class="tok-n">flags</span><span class="tok-p">,</span><span class="tok-w"> </span><span class="tok-kt">int</span><span class="tok-w"> </span><span class="tok-n">fd</span><span class="tok-p">,</span><span class="tok-w"> </span><span class="tok-kt">off_t</span><span class="tok-w"> </span><span class="tok-n">offset</span><span class="tok-p">);</span>
+<span class="tok-kt">int</span><span class="tok-w"> </span><span class="tok-nf">munmap</span><span class="tok-p">(</span><span class="tok-kt">void</span><span class="tok-w"> </span><span class="tok-o">*</span><span class="tok-n">addr</span><span class="tok-p">,</span><span class="tok-w"> </span><span class="tok-kt">size_t</span><span class="tok-w"> </span><span class="tok-n">length</span><span class="tok-p">);</span>
+</code></pre>
+<ul>
+<li><code>addr</code> 通常传 <code>NULL</code>，由内核选择页对齐地址；普通非空地址只是提示。<code>MAP_FIXED</code> 会改变语义，可能替换已有映射，不能当成普通提示使用。</li>
+<li><code>length</code> 是字节长度，必须大于0；系统以页管理，但应用只能访问自己有权访问的有效对象范围。</li>
+<li><code>prot</code> 指定读、写、执行或不可访问，如 <code>PROT_READ</code>；<code>flags</code> 指定 <code>MAP_PRIVATE</code> 或 <code>MAP_SHARED</code> 等。</li>
+<li>文件映射使用有效 <code>fd</code>；<code>offset</code> 是文件起点偏移，需按系统页大小对齐。匿名映射通常使用 <code>MAP_ANONYMOUS</code>、<code>fd=-1</code>、偏移0。</li>
+<li>成功返回区域起点；失败返回 <strong><code>MAP_FAILED</code></strong>，不能只和 <code>NULL</code> 比较。</li>
+<li>成功后关闭原 <code>fd</code> 不会自动撤销映射；<code>munmap</code> 才撤销相应地址范围，随后原指针不能继续访问。</li>
+<li>映射文件被截短后访问不再有文件后备的页面可能产生 <code>SIGBUS</code>，不是所有映射错误都叫 <code>SIGSEGV</code>。</li>
+</ul>
+<h3 id="section-21">用映射读文件：完整步骤而非一句“零拷贝”<a class="anchor" href="#section-21" aria-label="链接到本节">#</a></h3>
+<ul>
+<li><code>open</code> 以只读方式打开 → <code>fstat</code> 得到文件长度并确认适合处理 → 若空文件，直接完成，不能 <code>mmap</code> 长度0。</li>
+<li>把合法且可由 <code>size_t</code> 表示的长度传给只读、私有 <code>mmap</code>，检查 <code>MAP_FAILED</code>。</li>
+<li>用返回指针访问这段内容；输出到标准输出时仍需循环处理短写和 <code>EINTR</code>，可使用<a href="18-system-io.html">第18讲的写循环</a>。</li>
+<li>完成后 <code>munmap</code>，关闭描述符并检查相关错误。</li>
+<li><code>mmap</code> 避免了先用 <code>read</code> 把文件内容复制到另一个用户数组这一步；后续 <code>write</code> 仍可能涉及复制和 I/O，因此不能笼统承诺整个流程“零拷贝”。</li>
+<li>共享可写文件映射需要明确同步与持久化要求；<code>munmap</code> 不是“所有修改此刻已可靠落盘”的保证，需要时按接口使用 <code>msync</code> 等机制。</li>
+</ul>
+<h2 id="section-22">补充：更多共享机会与实验中的映射区<a class="anchor" href="#section-22" aria-label="链接到本节">#</a></h2>
+<ul>
+<li>同一可执行文件、同一共享库、父子私有页，都是容易发现可共享内容的场景。</li>
+<li>内核同页合并可在符合条件的候选页中发现内容相同的页，合并并按写时复制处理；并非默认扫描并合并所有内存，效果也依工作负载而定。</li>
+<li>补充页用实验环境说明页面的执行权限。栈用于保存调用现场，栈内字节是否允许作为指令取出取决于映射权限。撤销映射后，原来的地址失去这段映射提供的访问权。</li>
+</ul>
+<h2 id="section-23">复习回查与来源<a class="anchor" href="#section-23" aria-label="链接到本节">#</a></h2>
+<ul>
+<li>能把 <code>0x03D4</code> 算到字节 <code>0x36</code>，并解释另外两例为什么不能凭现有表给出数据。</li>
+<li>能说清页表层数、省空间的原因、L1 索引可提前的位数条件。</li>
+<li>能分别解释合法缺页、COW 写故障和真正权限错误；能说明 <code>fork</code> 为什么不立刻复制全部物理页。</li>
+<li>内容对应 pp.3–17（前讲问答）、19–29（算例）、31–39（硬件与Linux）、41–54（映射）、56–61（实验补充）。<code>mmap</code> 返回值、长度、偏移、关闭与撤销边界依据 <a href="https://man7.org/linux/man-pages/man2/mmap.2.html">Linux mmap(2)</a> 核对。</li>
+</ul>
+<div class="pager"><a href="19-virtual-memory.html">上一章<br>19 · 虚拟内存：从地址到物理页</a><a href="21-dynamic-memory.html">下一章<br>21 · 动态内存分配</a></div><footer>理解表示，追踪执行。<span><a href="14-coverage.html">资料来源与覆盖范围</a></span></footer></main><aside aria-label="本页目录"><div class="nav-label">本页内容</div><a href="#section-1">先回答上一讲留下的四个问题</a><a href="#section-2">小型内存系统：先把所有位数算出来</a><a href="#section-3">三个完整算例：命中、未命中与缺页</a><a href="#section-4">例一：虚拟地址 0x03D4，两次都命中</a><a href="#section-5">例二：虚拟地址 0x0020，TLB 和 Cache 都未命中</a><a href="#section-6">例三：虚拟地址 0x018F，页不驻留</a><a href="#section-7">怎样处理课件最后的综合题</a><a href="#section-8">Core i7 课件模型：四级页表怎么走</a><a href="#section-9">这是指定教学配置，不是所有现代 CPU 的固定参数</a><a href="#section-10">页表项里的位分别控制什么</a><a href="#section-11">TLB 与 L1 能否同时开始查</a><a href="#section-12">Linux 按区域管理进程地址空间</a><a href="#section-13">先有区域，再有逐页记录</a><a href="#section-14">一次缺页，内核要回答什么</a><a href="#section-15">内存映射：让一个地址区域对应某种内容</a><a href="#section-16">文件映射与匿名映射</a><a href="#section-17">共享与私有是另一条分类轴</a><a href="#section-18">写时复制：先共享，真正写时才分开</a><a href="#section-19">再看 fork 与 execve</a><a href="#section-20">mmap 和 munmap：接口的每个参数意味着什么</a><a href="#section-21">用映射读文件：完整步骤而非一句“零拷贝”</a><a href="#section-22">补充：更多共享机会与实验中的映射区</a><a href="#section-23">复习回查与来源</a><a href="#main">回到顶部 ↑</a></aside></div><script src="app.js?v=8c97512934a3"></script></body></html>

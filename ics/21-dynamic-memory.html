@@ -1,0 +1,224 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>21 · 动态内存分配 · ZJZJ / ICS</title><meta name="description" content="北京大学 ICS 复习手册：课程知识、公式推导、边界情况、小班拓展与往年题导航。"><link rel="stylesheet" href="katex/katex.min.css"><link rel="stylesheet" href="style.css?v=529276fe0694"><link rel="icon" href="favicon.svg" type="image/svg+xml"></head><body class=""><a class="skip" href="#main">跳到正文</a><header><a class="brand" href="index.html">ZJZJ<span> / ICS NOTES</span></a><div class="header-right"><a href="https://blog.zjzj.work/">学习空间</a><a href="all.html">整本阅读</a><button type="button" onclick="window.print()">打印</button><button id="menu" aria-expanded="false" aria-controls="chapters">目录</button></div></header><div class="layout"><nav id="chapters" aria-label="章节目录"><div class="nav-label">2026 · 复习手册</div><a  href="00-guide.html">复习范围与使用说明</a><a  href="01-overview.html">01 · 系统概述与基本模型</a><a  href="02-integers.html">02 · 位、字节与整数</a><a  href="03-floating-point.html">03 · 浮点表示、舍入与运算</a><a  href="04-assembly-basics.html">04 · 机器级编程基础</a><a  href="05-control.html">05 · 条件码、分支、循环与 switch</a><a  href="06-procedures.html">06 · 过程调用、栈与 ABI</a><a  href="07-data.html">07 · 数组、结构体、指针与浮点汇编</a><a  href="08-advanced.html">08 · 机器级进阶与内存安全</a><a  href="09-isa-logic.html">09 · Y86-64 指令集与逻辑设计</a><a  href="10-sequential.html">10 · SEQ 顺序处理器与 HCL 控制</a><a  href="11-pipeline.html">11 · PIPE 流水线与冒险控制</a><a  href="12-memory-hierarchy.html">12 · 存储技术、局部性与存储层次</a><a  href="13-cache-memories.html">13 · Cache 组织、访问与局部性优化</a><a  href="14-optimization.html">14 · 程序优化、依赖链与指令级并行</a><a  href="15-linking.html">15 · 链接、目标文件与库</a><a  href="16-ecf-processes.html">16 · 异常控制流与进程</a><a  href="17-signals.html">17 · 信号与非局部跳转</a><a  href="18-system-io.html">18 · 系统级 I/O：文件、共享与缓冲</a><a  href="19-virtual-memory.html">19 · 虚拟内存：从地址到物理页</a><a  href="20-memory-systems.html">20 · 虚拟内存系统与内存映射</a><a aria-current=page href="21-dynamic-memory.html">21 · 动态内存分配</a><a  href="11-quiz01.html">附录 A · 第一次测验答案回查</a><a  href="12-past-papers.html">附录 B · 往年题与勘误</a><a  href="13-seminars.html">附录 C · 小班研讨与作业</a><a  href="14-coverage.html">附录 D · 课件覆盖索引与来源</a><a  href="15-quiz02.html">附录 E · 第二次测验分章习题</a><div class="nav-foot">依据本地课件与公开题库<br>更新于 2026.12.01</div></nav><main id="main"><div class="eyebrow">COMPUTER SYSTEMS · PEKING UNIVERSITY</div><h1>21 · 动态内存分配</h1>
+<p>假设要读入一张成绩表，直到运行时才知道有多少行。程序向分配器申请能放下这些行的一段连续虚拟地址，用完后交回。上一讲的页表解决一页数据放在哪里，本讲解决同一页里的几十个小对象怎样分空间。以下推导采用课件的 8 字节字、16 字节对齐模型。</p>
+<h2 id="section-1">程序如何申请、扩容和释放<a class="anchor" href="#section-1" aria-label="链接到本节">#</a></h2>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>调用</th>
+<th>成功后可以做什么</th>
+<th>需要检查什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>malloc(n)</code></td>
+<td>使用至少 n 字节，写入初始值后再读取</td>
+<td>正长度申请失败返回空指针。零长度结果依实现，只可用于释放等操作</td>
+</tr>
+<tr>
+<td><code>calloc(k, size)</code></td>
+<td>为 k 个元素申请空间，把字节清零</td>
+<td>检查返回值。它会检查元素个数与大小相乘是否溢出</td>
+</tr>
+<tr>
+<td><code>realloc(p, n)</code></td>
+<td>调整长度，保留新旧长度较小者范围内的内容</td>
+<td>新长度为正时先把返回值存入临时指针。失败时原块仍有效，成功后使用新指针</td>
+</tr>
+<tr>
+<td><code>free(p)</code></td>
+<td>把块交还分配器，供后续申请复用</td>
+<td>传入仍在使用的分配块起点或空指针。其他指向原对象的指针也随之失效</td>
+</tr>
+</tbody>
+</table></div>
+<p>分配器收到请求就要处理。它可以拆分、移动空闲空间里的管理记录，已交给程序的对象则必须保持地址稳定，直到程序释放它或主动调整大小。课程的固定堆示例找不到空间时返回失败，可增长的实现还可通过系统接口扩堆，例如传统的 <code>sbrk</code> 或内存映射。一次 <code>free</code> 后，空闲块可以继续留在进程里。<a href="https://man7.org/linux/man-pages/man3/malloc.3.html">Linux malloc 接口说明</a></p>
+<h2 id="section-2">如何衡量一种分配方案<a class="anchor" href="#section-2" aria-label="链接到本节">#</a></h2>
+<ul>
+<li><strong>吞吐量</strong> 按单位时间完成的请求数计算。10 秒完成 5000 次分配和 5000 次释放，吞吐量是每秒 1000 次。</li>
+<li>记第 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi></mrow><annotation encoding="application/x-tex">k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span></span></span></span></span> 次操作后仍在使用的申请字节之和为 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>P</mi><mi>k</mi></msub></mrow><annotation encoding="application/x-tex">P_k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span>，堆大小为 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>H</mi><mi>k</mi></msub></mrow><annotation encoding="application/x-tex">H_k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0813em;">H</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0813em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span>。对课件中只增不减的堆，峰值利用率为 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>U</mi><mi>k</mi></msub><mo>=</mo><mspace linebreak="newline"></mspace><mi>m</mi><mi>a</mi><msub><mi>x</mi><mrow><mi>i</mi><mspace linebreak="newline"></mspace><mi>l</mi><mi>e</mi><mi>k</mi></mrow></msub><msub><mi>P</mi><mi>i</mi></msub><mi mathvariant="normal">/</mi><msub><mi>H</mi><mi>k</mi></msub></mrow><annotation encoding="application/x-tex">U_k=\\max_{i\\le k}P_i/H_k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">U</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.109em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span></span><span class="mspace katex-newline"></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">ma</span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mspace mtight katex-newline"></span><span class="mord mathnormal mtight" style="margin-right:0.0197em;">l</span><span class="mord mathnormal mtight">e</span><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord">/</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0813em;">H</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0813em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span>。课件的额外开销按 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><msub><mi>U</mi><mi>k</mi></msub><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">1/U_k-1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">U</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.109em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span> 计算。例如峰值有效数据 80 字节，堆 100 字节，利用率 80%，额外开销相对有效数据为 25%。</li>
+<li>读申请记录时，申请就把请求大小加进当前总数，释放就减去当初该块的请求大小。当前总数可以下降，历史峰值只会持平或上升。块头和对齐填充计入堆大小。</li>
+<li><strong>内部碎片</strong> 在已分配块内。例如申请 17 字节得到总长 48 的块，另外 31 字节用于管理和填充。<strong>外部碎片</strong> 分布在块之间。例如两个 32 字节空洞被使用中的对象隔开，合计虽有 64 字节，却放不下一个总长 48 字节的块。</li>
+</ul>
+<h2 id="section-3">块头怎样回答 free 的大小问题<a class="anchor" href="#section-3" aria-label="链接到本节">#</a></h2>
+<p>分配器在返回地址前存一个字，叫块头，记录整块长度和使用状态。程序收到的是有效数据的起点。按字节定位时，下一块头的地址等于本块头地址加整块长度。用整块长度一路向后走，就能遍历整个堆，这个组织方式叫<strong>隐式空闲链表</strong>。</p>
+<p>长度总是 16 的倍数，二进制最低四位原本为零，可借给标志。若块头为 <code>0x31</code>，用 <code>header &amp; 1</code> 得到已占用，用 <code>header &amp; ~(size_t)0xF</code> 得到长度 <code>0x30</code>，即 48 字节。假设块头在 <code>0x1008</code>，则返回的地址为 <code>0x1010</code>，下一块头在 <code>0x1038</code>。满足 16 字节对齐的是返回给程序的地址。</p>
+<h2 id="section-4">走一遍申请、拆分和归还<a class="anchor" href="#section-4" aria-label="链接到本节">#</a></h2>
+<ol>
+<li>假设空闲块总长 96 字节，本版设计头尾各占 8 字节。申请 17 字节时，先算 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>17</mn><mo>+</mo><mn>8</mn><mo>+</mo><mn>8</mn><mo>=</mo><mn>33</mn></mrow><annotation encoding="application/x-tex">17+8+8=33</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">17</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">33</span></span></span></span></span>，再向上取整到 16 的倍数，得到 48。若实现规定更大的最小块，还须取两者较大值。</li>
+<li>找到 96 字节的块后，可以写出一个 48 字节占用块和一个 48 字节空闲块。若剩余部分放不下该设计的最小空闲块，就把整块给本次申请，避免留下无法管理的碎片。</li>
+<li>释放前半块时，两块在地址上紧邻并且都空闲，可合并为 96 字节。这样下一次 80 字节的整块请求也能成功。若中间有仍在使用的对象，就只能保留为两个空洞。</li>
+</ol>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>查找办法</th>
+<th>从哪里开始、何时停止</th>
+<th>在空闲块依次为 96、48、64，目标为 48 时</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>首次适配</td>
+<td>从表头找第一个够大的块</td>
+<td>选 96，视剩余大小拆分</td>
+</tr>
+<tr>
+<td>下次适配</td>
+<td>从上次搜索停下的位置继续，必要时绕回</td>
+<td>若从 64 开始就选 64</td>
+</tr>
+<tr>
+<td>最佳适配</td>
+<td>选择所有够大的候选中最小的一个</td>
+<td>选 48，恰好用完</td>
+</tr>
+</tbody>
+</table></div>
+<p>隐式表搜索最坏要经过所有块。不同请求顺序会改变哪种策略更省空间。课件 p.32 的耗用比较来自特定测试序列。</p>
+<h2 id="section-5">怎样在常数时间内合并左右邻居<a class="anchor" href="#section-5" aria-label="链接到本节">#</a></h2>
+<p>右邻居可按本块长度直接找到。要找左邻居，在块尾再记一次长度，这个记录叫<strong>边界标记</strong>。本块头前一个字就是上块尾，从中取出上块长度，向低地址退相应字节即可找到其头部。堆两端放标为占用的哨兵，处理首尾块时就有明确的停止位置。</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>释放大小为 n 的块时</th>
+<th>合并后从哪里开始</th>
+<th>总长度</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>两侧占用</td>
+<td>本块</td>
+<td>n</td>
+</tr>
+<tr>
+<td>左占用、右空闲</td>
+<td>本块</td>
+<td>n 加右块长度</td>
+</tr>
+<tr>
+<td>左空闲、右占用</td>
+<td>左块</td>
+<td>左块长度加 n</td>
+</tr>
+<tr>
+<td>两侧空闲</td>
+<td>左块</td>
+<td>左块长度加 n 加右块长度</td>
+</tr>
+</tbody>
+</table></div>
+<p>合并后在整个范围的最外侧重写头尾。旧边界如今是块内字节。立即合并可让下一次大请求直接找到整块，延迟合并则可减少同一片空间反复拆开又合上的开销。</p>
+<p>为减少每个占用块的开销，可以只给空闲块留尾标记，同时在每个块头记录“前块是否已占用”。这个位为零才能向前读尾标记。每次分配、拆分、释放或合并后，还要更新后继块的这一位，否则下次可能把用户数据误当成块长度。</p>
+<h2 id="section-6">显式空闲链表与按大小分组<a class="anchor" href="#section-6" aria-label="链接到本节">#</a></h2>
+<ul>
+<li><strong>显式链表</strong> 只串联空闲块。把前驱、后继指针放在空闲块原来容纳用户数据的位置。分配时搜索范围从全部块缩小到全部空闲块，代价是最小空闲块必须装得下两个指针和管理字段。</li>
+<li>链表中的下一项可能在堆的另一端。找可用块时沿链表走，找能合并的邻居时按内存地址和边界标记走。例如链表顺序是 C、A、B，且只有 A、B 在地址上相邻，就只有 A、B 可以合并。</li>
+<li>分配时先摘掉候选块，拆分后把剩余空闲块挂回。释放时，先从表中摘掉所有将参加合并的空闲邻居，再合并，把结果插入一次。这使每个空闲块在表中恰好出现一次。</li>
+<li>新释放块可插在表头（后进先出），或用尾指针插在表尾（先进先出）。按地址排序插入需要寻找位置。循环双向链表可以通过改变插入位置和搜索起点实现这些策略。</li>
+<li><strong>分离空闲链表</strong> 按大小设多个表头，例如把 16、32～48、64 及以上的块分别管理。申请从相应大小组找，找不到再进较大组。拆分后的余块、释放后合并出的块，都要按新长度重新归组。</li>
+<li>这种方法先缩小候选范围，通常能较快找到大小接近的块。组内仍可能逐个搜索。另一种组织方式是用块大小作为键建立平衡树，以便寻找刚好足够大的候选。</li>
+</ul>
+<h2 id="section-7">怎样检查内存错误<a class="anchor" href="#section-7" aria-label="链接到本节">#</a></h2>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>现象或代码</th>
+<th>出错原因</th>
+<th>检查与修正</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>读入整数时目的地址错误</td>
+<td><code>scanf</code> 需要可写对象的地址</td>
+<td>用 <code>scanf(&quot;%d&quot;, &amp;val)</code> 并检查转换项数</td>
+</tr>
+<tr>
+<td>矩阵乘法累加结果不稳定</td>
+<td>刚申请的整数尚无初始值</td>
+<td>先把每个累加位置置零，再执行加法</td>
+</tr>
+<tr>
+<td>矩阵行指针数组空间太小</td>
+<td>指针和整数的大小可能不同</td>
+<td>给 <code>p[i]</code> 分配位置时按 <code>sizeof *p</code> 算外层元素，先检查数量和乘法</td>
+</tr>
+<tr>
+<td>最后一项破坏邻块</td>
+<td>长度 n 的数组只允许下标 0 到 n−1</td>
+<td>循环用 <code>i &lt; n</code>。复制 C 字符串还要给终止符留一个字节，输入使用有长度限制的接口</td>
+</tr>
+<tr>
+<td>指针跳过多个元素</td>
+<td>指针加一已按元素大小移动</td>
+<td>按元素遍历用 <code>p++</code> 并检查结束位置</td>
+</tr>
+<tr>
+<td>希望减小计数却改变指针</td>
+<td>后缀运算绑定更紧，<code>*size--</code> 解析为 <code>*(size--)</code></td>
+<td>要修改指向的计数，写 <code>(*size)--</code></td>
+</tr>
+<tr>
+<td>函数返回后结果指针失效</td>
+<td>局部自动对象随调用结束</td>
+<td>按值返回、写入调用者提供的空间，或约定由谁释放堆对象</td>
+</tr>
+<tr>
+<td>重复释放、释放后访问</td>
+<td>对象的使用期限已经结束</td>
+<td>明确所有者，检查所有别名。给一个变量置空只影响该变量</td>
+</tr>
+<tr>
+<td>释放表头仍有泄漏</td>
+<td>链表每个节点分别申请</td>
+<td>先保存下一节点，再释放当前节点，直到链尾</td>
+</tr>
+</tbody>
+</table></div>
+<p>排错时从第一次破坏状态的位置查起。调试器可观察崩溃现场，Valgrind 可追踪无效读写。自写分配器还可以在每次操作后检查地址对齐、块长是否合法、头尾是否一致，以及“沿堆找到的空闲块”与“沿空闲链表找到的块”是否一一对应。</p>
+<h2 id="section-8">自动回收怎样判断哪些块可以释放<a class="anchor" href="#section-8" aria-label="链接到本节">#</a></h2>
+<p>把堆对象看成节点，把对象里保存的指针看成有向边。寄存器、栈和全局变量里仍可使用的指针提供起点，称为<strong>根</strong>。从任一根沿指针走得到的块叫可达块。能到达只说明程序还有机会使用它。</p>
+<ol>
+<li><strong>标记</strong> 从根出发，首次遇到一个对象就标记，并继续检查其指向的对象。已经标过就跳过，因此遇到环也会终止。</li>
+<li><strong>清扫</strong> 沿整片堆检查已分配块，把没有标记的块归还给分配器，清掉幸存块的标记供下一轮使用。</li>
+<li>例如根指向 A，A 指向 B，另有 C、D 互相指向且与根断开。A、B 保留，C、D 即使相互引用，也会一并回收。</li>
+</ol>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>方法</th>
+<th>回收依据或动作</th>
+<th>主要取舍</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>标记清扫</td>
+<td>从根标记，再遍历堆回收</td>
+<td>可以处理不可达环，清扫本身保留对象地址</td>
+</tr>
+<tr>
+<td>引用计数</td>
+<td>记录有多少指针指向对象，计数归零时回收</td>
+<td>单独使用时会留下互相引用的环</td>
+</tr>
+<tr>
+<td>复制回收</td>
+<td>把可达对象复制到另一片区域并更新指针</td>
+<td>对象集中，需有移动空间并能修正引用</td>
+</tr>
+<tr>
+<td>分代回收</td>
+<td>利用许多新对象很快失去引用的特点，较频繁检查年轻对象</td>
+<td>检查年轻代时也要追踪来自老对象的引用</td>
+</tr>
+</tbody>
+</table></div>
+<p>精确标记要求运行时能识别哪些字段是指针。C 里的数字可能恰好像地址，指针也可能指向块中间。保守回收器遇到像指针的字时会保留可能目标，可以按块起点建立有序索引来确定内部地址属于哪一块。把普通整数误认成指针可能让无用对象多活几轮。</p>
+<h2 id="section-9">补充页的 C 声明怎样读<a class="anchor" href="#section-9" aria-label="链接到本节">#</a></h2>
+<p>从变量名开始，先读相邻的括号调用或数组下标，再按括号决定什么时候读星号。例如 <code>int *p[13]</code> 先遇见数组，得到 13 个整数指针。写成 <code>int (*p)[13]</code> 时，括号把星号和 p 结合，得到指向含 13 个整数的数组的指针。</p>
+<p>同理，<code>int *f(void)</code> 是返回整数指针的函数，<code>int (*f)(void)</code> 是指向返回整数的函数的指针。课件最后的 <code>int (*(*f())[13])()</code> 从内向外读，f 是函数，返回一个指向数组的指针。数组有 13 项，每项是一个函数指针，指向的函数返回整数。</p>
+<p>课件页码可按问题回查。pp.3–23 讲申请、性能和碎片，pp.25–57 讲隐式表、拆分与合并，pp.60–74 讲显式表与分组，pp.76–91 讲内存错误，pp.93–103 讲自动回收和声明阅读。</p>
+<div class="pager"><a href="20-memory-systems.html">上一章<br>20 · 虚拟内存系统与内存映射</a><a href="11-quiz01.html">下一章<br>附录 A · 第一次测验答案回查</a></div><footer>理解表示，追踪执行。<span><a href="14-coverage.html">资料来源与覆盖范围</a></span></footer></main><aside aria-label="本页目录"><div class="nav-label">本页内容</div><a href="#section-1">程序如何申请、扩容和释放</a><a href="#section-2">如何衡量一种分配方案</a><a href="#section-3">块头怎样回答 free 的大小问题</a><a href="#section-4">走一遍申请、拆分和归还</a><a href="#section-5">怎样在常数时间内合并左右邻居</a><a href="#section-6">显式空闲链表与按大小分组</a><a href="#section-7">怎样检查内存错误</a><a href="#section-8">自动回收怎样判断哪些块可以释放</a><a href="#section-9">补充页的 C 声明怎样读</a><a href="#main">回到顶部 ↑</a></aside></div><script src="app.js?v=8c97512934a3"></script></body></html>

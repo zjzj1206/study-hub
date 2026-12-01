@@ -1,0 +1,303 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>17 · 信号与非局部跳转 · ZJZJ / ICS</title><meta name="description" content="北京大学 ICS 复习手册：课程知识、公式推导、边界情况、小班拓展与往年题导航。"><link rel="stylesheet" href="katex/katex.min.css"><link rel="stylesheet" href="style.css?v=529276fe0694"><link rel="icon" href="favicon.svg" type="image/svg+xml"></head><body class=""><a class="skip" href="#main">跳到正文</a><header><a class="brand" href="index.html">ZJZJ<span> / ICS NOTES</span></a><div class="header-right"><a href="https://blog.zjzj.work/">学习空间</a><a href="all.html">整本阅读</a><button type="button" onclick="window.print()">打印</button><button id="menu" aria-expanded="false" aria-controls="chapters">目录</button></div></header><div class="layout"><nav id="chapters" aria-label="章节目录"><div class="nav-label">2026 · 复习手册</div><a  href="00-guide.html">复习范围与使用说明</a><a  href="01-overview.html">01 · 系统概述与基本模型</a><a  href="02-integers.html">02 · 位、字节与整数</a><a  href="03-floating-point.html">03 · 浮点表示、舍入与运算</a><a  href="04-assembly-basics.html">04 · 机器级编程基础</a><a  href="05-control.html">05 · 条件码、分支、循环与 switch</a><a  href="06-procedures.html">06 · 过程调用、栈与 ABI</a><a  href="07-data.html">07 · 数组、结构体、指针与浮点汇编</a><a  href="08-advanced.html">08 · 机器级进阶与内存安全</a><a  href="09-isa-logic.html">09 · Y86-64 指令集与逻辑设计</a><a  href="10-sequential.html">10 · SEQ 顺序处理器与 HCL 控制</a><a  href="11-pipeline.html">11 · PIPE 流水线与冒险控制</a><a  href="12-memory-hierarchy.html">12 · 存储技术、局部性与存储层次</a><a  href="13-cache-memories.html">13 · Cache 组织、访问与局部性优化</a><a  href="14-optimization.html">14 · 程序优化、依赖链与指令级并行</a><a  href="15-linking.html">15 · 链接、目标文件与库</a><a  href="16-ecf-processes.html">16 · 异常控制流与进程</a><a aria-current=page href="17-signals.html">17 · 信号与非局部跳转</a><a  href="18-system-io.html">18 · 系统级 I/O：文件、共享与缓冲</a><a  href="19-virtual-memory.html">19 · 虚拟内存：从地址到物理页</a><a  href="20-memory-systems.html">20 · 虚拟内存系统与内存映射</a><a  href="21-dynamic-memory.html">21 · 动态内存分配</a><a  href="11-quiz01.html">附录 A · 第一次测验答案回查</a><a  href="12-past-papers.html">附录 B · 往年题与勘误</a><a  href="13-seminars.html">附录 C · 小班研讨与作业</a><a  href="14-coverage.html">附录 D · 课件覆盖索引与来源</a><a  href="15-quiz02.html">附录 E · 第二次测验分章习题</a><div class="nav-foot">依据本地课件与公开题库<br>更新于 2026.12.01</div></nav><main id="main"><div class="eyebrow">COMPUTER SYSTEMS · PEKING UNIVERSITY</div><h1>17 · 信号与非局部跳转</h1>
+<p>依据本地 <code>ICS17-ECF2-20251113.pdf</code> 全部 72 页整理。该文件名及首页标注 2025-11-13，按用户提供的第 17 讲使用，保留原日期以便回查。先读<a href="16-ecf-processes.html">第 16 讲的进程与等待</a>，再看本章如何让进程及时回应外部事件。</p>
+<h2 id="section-1">先把本章的问题连起来<a class="anchor" href="#section-1" aria-label="链接到本节">#</a></h2>
+<ul>
+<li>Shell 启动一个后台程序后，需要继续接收用户命令，不能一直停在 <code>waitpid</code> 等它结束。</li>
+<li>但子进程结束后又必须被回收。<strong>信号</strong> 就是内核送来的事件通知：告诉 Shell“子进程状态可能变了，请检查”。</li>
+<li>通知可能插入主程序执行的任意合适位置，因此接下来必须解决三个问题：处理函数能做什么、怎样保护共享变量、怎样等待而不漏掉通知。</li>
+<li>最后学习 <code>setjmp/longjmp</code>：它不通知事件，而是在同一个进程中跨过多层函数调用，回到提前保存的位置。</li>
+</ul>
+<h2 id="section-2">Shell 怎样运行一条命令<a class="anchor" href="#section-2" aria-label="链接到本节">#</a></h2>
+<h3 id="section-3">Shell 是普通应用程序<a class="anchor" href="#section-3" aria-label="链接到本节">#</a></h3>
+<ul>
+<li>Shell 读取命令行，解析程序名、参数及后台标记，然后调用操作系统接口启动程序。它不是内核的一部分。</li>
+<li>进程通常构成父子树。课件以 PID 1 的初始化进程为树根示意；具体系统可能由 <code>systemd</code> 等程序担任，PID 0 是内核侧特殊上下文，不能当成普通可执行文件。</li>
+<li>一个 Shell 可以启动多个作业。一个作业又可能包含多个进程，例如管道中的两个程序；“作业”和“一个 PID”不总是一回事。</li>
+</ul>
+<h3 id="section-4">从输入到下一次提示符<a class="anchor" href="#section-4" aria-label="链接到本节">#</a></h3>
+<ul>
+<li><strong>读入</strong>：读一整行；遇到输入结束应退出，空行直接重新提示。</li>
+<li><strong>解析</strong>：拆出 <code>argv</code>，最后一项设为 <code>NULL</code>，判断末尾是否有 <code>&amp;</code>。教材简化解析器不实现完整引号、通配符和管道语法。</li>
+<li><strong>内置命令</strong>：如 <code>quit</code> 直接结束 Shell。<code>cd</code> 必须改变 Shell 自己的工作目录；只在子进程里 <code>chdir</code> 不会改变父 Shell。</li>
+<li><strong>外部命令</strong>：先 <code>fork</code>。子进程调用 <code>execve</code>；成功后原来的子进程程序被替换，失败则报告并退出，不能继续运行成第二个 Shell。</li>
+<li><strong>前台作业</strong>：Shell 等它结束或停止，再重新接收命令。</li>
+<li><strong>后台作业</strong>：Shell 记录作业并立即重新提示；以后通过信号得知状态变化并回收。</li>
+<li>课件的简单 Shell 使用完整路径，如 <code>/bin/ls</code>。<code>execve</code> 自己不会搜索 <code>PATH</code>；不能把真正 Shell 的查找功能自动算到这个示例里。</li>
+</ul>
+<h2 id="section-5">信号：通知、等待处理和实际处理<a class="anchor" href="#section-5" aria-label="链接到本节">#</a></h2>
+<h3 id="section-6">三个动作不要混在一起<a class="anchor" href="#section-6" aria-label="链接到本节">#</a></h3>
+<ul>
+<li><strong>产生</strong>：内核发现事件，或某个进程请求发送信号，例如子进程退出、用户按 Ctrl-C、调用 <code>kill</code>。</li>
+<li><strong>待处理</strong>：信号已经产生，但目标进程还没按它的含义采取动作，称为 pending。</li>
+<li><strong>递送并处理</strong>：内核安排目标进程忽略、终止、停止、继续，或者执行用户安装的处理函数。信号处理函数通常返回被打断的执行流；某些系统调用可能返回 <code>EINTR</code> 或被自动重启。</li>
+<li><strong>阻塞某种信号</strong>：暂时不让它被递送，不是取消事件，也不是让整个进程停止运行。解除阻塞后，待处理信号才有机会被处理。</li>
+</ul>
+<p>用集合记号，当前可处理的信号集合为：</p>
+<div class="math block">
+<span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>D</mi><mo>=</mo><mi>P</mi><mo>∖</mo><mi>B</mi><mo separator="true">,</mo></mrow><annotation encoding="application/x-tex">D=P\setminus B,</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">∖</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0502em;">B</span><span class="mpunct">,</span></span></span></span></span>
+</div>
+<p>其中 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi></mrow><annotation encoding="application/x-tex">P</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">P</span></span></span></span></span> 为待处理集合，<span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi></mrow><annotation encoding="application/x-tex">B</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0502em;">B</span></span></span></span></span> 为阻塞集合。按位表示就是 <code>pending &amp; ~blocked</code>。这个式子告诉我们哪些信号有资格被处理，不保证跨平台的处理先后顺序。</p>
+<h3 id="section-7">标准信号不是事件计数器<a class="anchor" href="#section-7" aria-label="链接到本节">#</a></h3>
+<ul>
+<li>本章讨论的标准信号，同一种类型通常只保留“有待处理事件”这一状态；阻塞期间连续来三次 <code>SIGCHLD</code>，不保证以后调用三次处理函数。</li>
+<li>例：三个子进程都结束，父进程稍后只收到一次通知。正确做法是检查并回收<strong>所有已经结束的子进程</strong>，而不是每收一次通知只回收一个。</li>
+<li>实时信号有不同的排队规则，不应把本章“同类通知会合并”推广到所有信号。信号也不应笼统说成只能携带编号；本章采用基本通知模型，扩展接口还可提供事件信息。</li>
+</ul>
+<h3 id="section-8">常用信号及默认动作<a class="anchor" href="#section-8" aria-label="链接到本节">#</a></h3>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>信号</th>
+<th>常见原因</th>
+<th>默认动作或关键性质</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>SIGINT</code></td>
+<td>终端 Ctrl-C</td>
+<td>终止前台进程组中的进程</td>
+</tr>
+<tr>
+<td><code>SIGTSTP</code></td>
+<td>终端 Ctrl-Z</td>
+<td>停止，可安装处理函数</td>
+</tr>
+<tr>
+<td><code>SIGCONT</code></td>
+<td>继续已停止进程</td>
+<td>恢复运行资格，不等于立即获得 CPU</td>
+</tr>
+<tr>
+<td><code>SIGKILL</code></td>
+<td>强制终止请求</td>
+<td>不能捕获、忽略或阻塞</td>
+</tr>
+<tr>
+<td><code>SIGSTOP</code></td>
+<td>强制停止请求</td>
+<td>不能捕获、忽略或阻塞</td>
+</tr>
+<tr>
+<td><code>SIGSEGV</code></td>
+<td>无效地址或违反访问权限</td>
+<td>终止并可能生成 core 文件</td>
+</tr>
+<tr>
+<td><code>SIGALRM</code></td>
+<td>计时器到期</td>
+<td>终止，常改为自定义处理</td>
+</tr>
+<tr>
+<td><code>SIGCHLD</code></td>
+<td>子进程退出、停止或继续等状态变化</td>
+<td>默认忽略通知；回收仍须按进程等待规则处理</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>使用符号名，不跨平台硬背编号。课件 Linux x86 示例中的 2、9、11、14、17 不是所有平台的统一表。</li>
+<li><code>SIGCHLD</code> 的默认“忽略”与显式设为 <code>SIG_IGN</code> 的子进程回收语义不能简单等同；普通默认情况下仍可能形成僵尸。是否通知停止/继续，也受安装处理函数的选项影响。</li>
+</ul>
+<h2 id="section-9">发送目标：一个进程还是一个进程组<a class="anchor" href="#section-9" aria-label="链接到本节">#</a></h2>
+<ul>
+<li>每个进程属于一个进程组，组号称 PGID。<code>getpgrp()</code> 查询自己的组号，<code>setpgid</code> 用来设置组关系。</li>
+<li>父子关系说明“谁创建谁”，进程组说明“哪些进程作为一个作业一起控制”。父子可以属于不同组，同组进程也不要求全部互为直接父子。</li>
+<li>终端把 Ctrl-C、Ctrl-Z 对应的信号发给<strong>前台进程组</strong>，不只是发给 Shell，也不只是某个子进程。</li>
+<li><code>kill(pid, sig)</code> 中，<code>pid&gt;0</code> 选指定 PID；<code>pid==0</code> 选调用者所在组；<code>pid&lt;-1</code> 选组号为 <code>-pid</code> 的组；<code>pid==-1</code> 有特殊的广泛发送语义，不能解释为组 1。</li>
+<li><code>kill</code> 名称虽含“杀”，实际是发送信号；发送 <code>SIGCONT</code> 就不是杀死进程。调用还要满足权限要求。</li>
+<li><code>alarm(seconds)</code> 安排将来的 <code>SIGALRM</code>，不是让程序睡眠；<code>alarm(0)</code> 取消尚未到期的报警。</li>
+</ul>
+<h2 id="section-10">安装处理函数与临时屏蔽<a class="anchor" href="#section-10" aria-label="链接到本节">#</a></h2>
+<ul>
+<li><code>SIG_DFL</code> 表示恢复默认动作，<code>SIG_IGN</code> 表示忽略，可捕获的信号也可绑定一个 <code>void handler(int)</code> 函数。</li>
+<li>课件用 <code>signal</code> 展示思想；实际 POSIX 代码用 <code>sigaction</code> 能明确指定处理函数、额外阻塞集合及选项，减少实现差异。</li>
+<li>处理函数是同一进程的一段执行流，和主程序共享全局变量与内存，<strong>不会因为一次信号自动创建新进程</strong>。</li>
+<li>通常执行某种信号的处理函数时，会暂时屏蔽同类信号；其他未屏蔽类型仍可能插入。<code>SA_NODEFER</code> 等选项可改变默认行为。</li>
+</ul>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>操作</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sigemptyset(&amp;set)</code></td>
+<td>构造空信号集合</td>
+</tr>
+<tr>
+<td><code>sigfillset(&amp;set)</code></td>
+<td>构造包含全部信号的集合；不可屏蔽信号仍不能被屏蔽</td>
+</tr>
+<tr>
+<td><code>sigaddset(&amp;set, sig)</code> / <code>sigdelset</code></td>
+<td>增加／移除一种信号</td>
+</tr>
+<tr>
+<td><code>sigprocmask(SIG_BLOCK, &amp;set, &amp;old)</code></td>
+<td>在原屏蔽集合上增加，并保存原集合</td>
+</tr>
+<tr>
+<td><code>sigprocmask(SIG_UNBLOCK, &amp;set, NULL)</code></td>
+<td>移除指定屏蔽项</td>
+</tr>
+<tr>
+<td><code>sigprocmask(SIG_SETMASK, &amp;old, NULL)</code></td>
+<td>精确恢复先前集合</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>进入临界区域前保存旧集合，离开时恢复旧集合；不要直接清空全部屏蔽，否则会破坏调用者原本的设置。</li>
+<li><code>fork</code> 子进程继承屏蔽集合；<code>execve</code> 也保留屏蔽集合，因此启动新程序前通常要恢复。捕获信号的自定义处理动作在成功 <code>execve</code> 后重置为默认；忽略动作通常保留。</li>
+<li>本章按单线程进程分析。多线程程序的屏蔽集合属于线程，需要相应线程接口，不能照搬“整个进程只有一个 mask”的简化图。</li>
+</ul>
+<h2 id="section-11">处理函数怎样写才可靠<a class="anchor" href="#section-11" aria-label="链接到本节">#</a></h2>
+<h3 id="section-12">为什么 printf 和 malloc 不适合放进去<a class="anchor" href="#section-12" aria-label="链接到本节">#</a></h3>
+<ul>
+<li>主程序可能正在修改标准输出的缓冲区，尚未修改完成就被信号打断；处理函数再次调用 <code>printf</code>，会看到中间状态，或者等待由自己打断的代码持有的锁。</li>
+<li>能在这种打断环境中安全调用的函数称为<strong>异步信号安全函数</strong>。不是“平时没有报错”就安全，也不是“线程安全”就一定信号安全。</li>
+<li>常用办法是只设置 <code>volatile sig_atomic_t</code> 标志，立即返回，把复杂工作留给主程序。<code>volatile</code> 防止编译器按普通不变值处理访问；<code>sig_atomic_t</code> 用于单次标志读写，不保证 <code>flag++</code> 等复合操作不会被打断。</li>
+<li>必须输出时，可用经检查的 <code>write</code> 或教材 SIO 例程；普通 <code>printf/sprintf</code>、<code>malloc/free</code>、<code>exit</code> 不应直接用于处理函数。必须立刻结束时用 <code>_exit</code>，它不刷新标准 I/O 缓冲区。</li>
+<li>处理函数若调用会改变 <code>errno</code> 的函数，进入时保存，离开前恢复，避免主程序刚失败得到的错误号被覆盖。</li>
+<li>安全函数也可能阻塞；因此处理函数仍应短小。SIO 的受限格式功能不等于完整 <code>printf</code>。</li>
+</ul>
+<h3 id="section-13">回收子进程：通知一次，检查到没有为止<a class="anchor" href="#section-13" aria-label="链接到本节">#</a></h3>
+<p>下面是只负责回收、不维护作业表的处理函数。安装过程和错误报告应在主程序完成；需要作业状态的 Shell 还要读取 <code>status</code> 并更新表。</p>
+<pre><code class="language-c"><span class="tok-cp">#include</span><span class="tok-w"> </span><span class="tok-cpf">&lt;errno.h&gt;</span>
+<span class="tok-cp">#include</span><span class="tok-w"> </span><span class="tok-cpf">&lt;signal.h&gt;</span>
+<span class="tok-cp">#include</span><span class="tok-w"> </span><span class="tok-cpf">&lt;sys/wait.h&gt;</span>
+
+<span class="tok-k">static</span><span class="tok-w"> </span><span class="tok-kt">void</span><span class="tok-w"> </span><span class="tok-nf">reap_children</span><span class="tok-p">(</span><span class="tok-kt">int</span><span class="tok-w"> </span><span class="tok-n">sig</span><span class="tok-p">)</span>
+<span class="tok-p">{</span>
+<span class="tok-w">    </span><span class="tok-kt">int</span><span class="tok-w"> </span><span class="tok-n">saved_errno</span><span class="tok-w"> </span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-n">errno</span><span class="tok-p">;</span>
+<span class="tok-w">    </span><span class="tok-p">(</span><span class="tok-kt">void</span><span class="tok-p">)</span><span class="tok-n">sig</span><span class="tok-p">;</span>
+<span class="tok-w">    </span><span class="tok-k">for</span><span class="tok-w"> </span><span class="tok-p">(;;)</span><span class="tok-w"> </span><span class="tok-p">{</span>
+<span class="tok-w">        </span><span class="tok-kt">pid_t</span><span class="tok-w"> </span><span class="tok-n">pid</span><span class="tok-w"> </span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-n">waitpid</span><span class="tok-p">(</span><span class="tok-mi">-1</span><span class="tok-p">,</span><span class="tok-w"> </span><span class="tok-nb">NULL</span><span class="tok-p">,</span><span class="tok-w"> </span><span class="tok-n">WNOHANG</span><span class="tok-p">);</span>
+<span class="tok-w">        </span><span class="tok-k">if</span><span class="tok-w"> </span><span class="tok-p">(</span><span class="tok-n">pid</span><span class="tok-w"> </span><span class="tok-o">&gt;</span><span class="tok-w"> </span><span class="tok-mi">0</span><span class="tok-p">)</span>
+<span class="tok-w">            </span><span class="tok-k">continue</span><span class="tok-p">;</span>
+<span class="tok-w">        </span><span class="tok-k">if</span><span class="tok-w"> </span><span class="tok-p">(</span><span class="tok-n">pid</span><span class="tok-w"> </span><span class="tok-o">&lt;</span><span class="tok-w"> </span><span class="tok-mi">0</span><span class="tok-w"> </span><span class="tok-o">&amp;&amp;</span><span class="tok-w"> </span><span class="tok-n">errno</span><span class="tok-w"> </span><span class="tok-o">==</span><span class="tok-w"> </span><span class="tok-n">EINTR</span><span class="tok-p">)</span>
+<span class="tok-w">            </span><span class="tok-k">continue</span><span class="tok-p">;</span>
+<span class="tok-w">        </span><span class="tok-k">break</span><span class="tok-p">;</span>
+<span class="tok-w">    </span><span class="tok-p">}</span>
+<span class="tok-w">    </span><span class="tok-n">errno</span><span class="tok-w"> </span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-n">saved_errno</span><span class="tok-p">;</span>
+<span class="tok-p">}</span>
+</code></pre>
+<ul>
+<li>返回正数：确实回收了一个，再检查下一个。</li>
+<li>返回 0：还有子进程，但目前没有可回收的退出状态，立即返回主程序。</li>
+<li>返回 −1 且 <code>ECHILD</code>：没有可等待的子进程；其他非 <code>EINTR</code> 错误也不能无限重试。</li>
+<li><code>WNOHANG</code> 避免处理函数为了一个仍运行的子进程一直等待。若要跟踪停止与继续，还需要 <code>WUNTRACED/WCONTINUED</code> 及 <code>WIFSTOPPED</code> 等判断。</li>
+<li>不要让处理函数和主程序无计划地抢着回收同一个子进程，否则一个地方已经拿走状态，另一个地方就可能得到 <code>ECHILD</code>。</li>
+</ul>
+<h2 id="section-14">fork 与作业表：为什么屏蔽必须提前<a class="anchor" href="#section-14" aria-label="链接到本节">#</a></h2>
+<p>假设父 Shell 用 <code>addjob(pid)</code> 登记子进程，处理函数用 <code>deletejob(pid)</code> 删除退出的子进程。</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>先后</th>
+<th>错误执行次序</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>父执行 <code>fork</code>，子立刻运行并退出</td>
+<td>父还没登记</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>SIGCHLD</code> 处理函数回收子，执行删除</td>
+<td>表中找不到子</td>
+</tr>
+<tr>
+<td>3</td>
+<td>父恢复后才 <code>addjob</code></td>
+<td>留下一个永远不会再通知退出的假作业</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>正确次序：父先屏蔽 <code>SIGCHLD</code> 并保存原集合，然后 <code>fork</code>。</li>
+<li>子分支恢复原集合，再执行 <code>execve</code>；否则新程序可能一直屏蔽本不该屏蔽的信号。</li>
+<li>父分支在屏蔽期间登记成功创建的 PID，随后恢复原集合。已经发生的退出通知会留待之后处理。</li>
+<li><code>fork</code> 失败时也必须恢复屏蔽集合，不能把 −1 登记成有效 PID。</li>
+<li>如果其他处理函数也修改作业表，应在访问共享表时屏蔽所有相关信号；只屏蔽 <code>SIGCHLD</code> 并不自动保护来自其他信号的修改。</li>
+<li>这里保证的是“登记先于回收表项”，不是强迫父进程永远先执行。子进程仍可先运行甚至先退出。</li>
+</ul>
+<h2 id="section-15">等待信号：为什么需要 sigsuspend<a class="anchor" href="#section-15" aria-label="链接到本节">#</a></h2>
+<h3 id="section-16">两种看似可行的等待为什么不够<a class="anchor" href="#section-16" aria-label="链接到本节">#</a></h3>
+<ul>
+<li><code>while (!done) {}</code> 会反复占用 CPU；正确声明标志也不会让忙等变成睡眠。</li>
+<li><code>while (!done) pause();</code> 有空隙：检查发现 0 → 信号到达并把 <code>done</code> 设为 1 → 处理函数返回 → 才进入 <code>pause</code>。若没有下一次信号，就一直等下去。</li>
+<li>定期 <code>sleep</code> 后重查可以降低忙等开销，但带来延迟，不能代替精确的检查与等待配合。</li>
+</ul>
+<h3 id="section-17">正确过程：保护检查，把解除屏蔽与入睡合在一起<a class="anchor" href="#section-17" aria-label="链接到本节">#</a></h3>
+<ul>
+<li>先屏蔽目标信号，再检查条件；这样检查期间处理函数不能突然改变条件并让通知被消耗。</li>
+<li>条件不满足时，调用 <code>sigsuspend(&amp;oldmask)</code>。它<strong>原子地临时替换屏蔽集合并等待信号</strong>，不存在“解除屏蔽后尚未入睡”的空隙。</li>
+<li>处理函数返回后，<code>sigsuspend</code> 恢复调用前的屏蔽集合，再返回 −1、设置 <code>errno=EINTR</code>。这通常是预期路径。</li>
+<li>被其他信号唤醒时条件未必满足，所以必须用 <code>while</code> 再检查，不能只写一次 <code>if</code>。</li>
+<li>条件成立后恢复原集合再继续。要求 <code>oldmask</code> 允许目标信号；若原来就屏蔽它，需要明确构造等待时使用的集合。</li>
+</ul>
+<pre><code class="language-c"><span class="tok-cm">/* 过程示意：已安装处理函数，所有 sig* 调用的错误应在外围处理。</span>
+<span class="tok-cm">   oldmask 原本不屏蔽 SIGCHLD；处理函数在目标任务完成时设置 done。 */</span>
+<span class="tok-n">sigprocmask</span><span class="tok-p">(</span><span class="tok-n">SIG_BLOCK</span><span class="tok-p">,</span><span class="tok-w"> </span><span class="tok-o">&amp;</span><span class="tok-n">childmask</span><span class="tok-p">,</span><span class="tok-w"> </span><span class="tok-o">&amp;</span><span class="tok-n">oldmask</span><span class="tok-p">);</span>
+<span class="tok-k">while</span><span class="tok-w"> </span><span class="tok-p">(</span><span class="tok-o">!</span><span class="tok-n">done</span><span class="tok-p">)</span>
+<span class="tok-w">    </span><span class="tok-n">sigsuspend</span><span class="tok-p">(</span><span class="tok-o">&amp;</span><span class="tok-n">oldmask</span><span class="tok-p">);</span>
+<span class="tok-n">sigprocmask</span><span class="tok-p">(</span><span class="tok-n">SIG_SETMASK</span><span class="tok-p">,</span><span class="tok-w"> </span><span class="tok-o">&amp;</span><span class="tok-n">oldmask</span><span class="tok-p">,</span><span class="tok-w"> </span><span class="tok-nb">NULL</span><span class="tok-p">);</span>
+</code></pre>
+<ul>
+<li>课件 p.62 把 <code>sigsuspend</code> 展开成“改 mask、pause、恢复”帮助理解；实际调用不能用三条普通语句替代。其语义是临时<strong>替换</strong> 集合，而不是简单 <code>SIG_BLOCK</code> 增加屏蔽项。</li>
+</ul>
+<h2 id="section-18">非局部跳转：直接回到仍然有效的调用现场<a class="anchor" href="#section-18" aria-label="链接到本节">#</a></h2>
+<h3 id="section-19">保存与恢复什么<a class="anchor" href="#section-19" aria-label="链接到本节">#</a></h3>
+<ul>
+<li>普通 <code>return</code> 回到直接调用者；<code>longjmp</code> 可以跳过中间几层，回到此前 <code>setjmp</code> 保存的现场。</li>
+<li><code>jmp_buf</code> 保存恢复执行所需的寄存器、栈位置等环境。它不是把整个堆、文件状态和全部变量拍照备份。</li>
+<li><code>setjmp(env)</code> 第一次执行返回 0；后来 <code>longjmp(env, value)</code> 使同一个保存点再次表现为返回，返回值是非零 <code>value</code>；若传入 0，则表现为返回 1。</li>
+<li><code>longjmp</code> 本身不返回到自己的下一句。</li>
+</ul>
+<pre><code class="language-c"><span class="tok-cp">#include</span><span class="tok-w"> </span><span class="tok-cpf">&lt;setjmp.h&gt;</span>
+<span class="tok-cp">#include</span><span class="tok-w"> </span><span class="tok-cpf">&lt;stdio.h&gt;</span>
+
+<span class="tok-k">static</span><span class="tok-w"> </span><span class="tok-kt">jmp_buf</span><span class="tok-w"> </span><span class="tok-n">recovery</span><span class="tok-p">;</span>
+
+<span class="tok-k">static</span><span class="tok-w"> </span><span class="tok-kt">void</span><span class="tok-w"> </span><span class="tok-nf">inner</span><span class="tok-p">(</span><span class="tok-kt">void</span><span class="tok-p">)</span>
+<span class="tok-p">{</span>
+<span class="tok-w">    </span><span class="tok-n">longjmp</span><span class="tok-p">(</span><span class="tok-n">recovery</span><span class="tok-p">,</span><span class="tok-w"> </span><span class="tok-mi">2</span><span class="tok-p">);</span>
+<span class="tok-p">}</span>
+
+<span class="tok-kt">int</span><span class="tok-w"> </span><span class="tok-nf">main</span><span class="tok-p">(</span><span class="tok-kt">void</span><span class="tok-p">)</span>
+<span class="tok-p">{</span>
+<span class="tok-w">    </span><span class="tok-k">if</span><span class="tok-w"> </span><span class="tok-p">(</span><span class="tok-n">setjmp</span><span class="tok-p">(</span><span class="tok-n">recovery</span><span class="tok-p">)</span><span class="tok-w"> </span><span class="tok-o">==</span><span class="tok-w"> </span><span class="tok-mi">0</span><span class="tok-p">)</span><span class="tok-w"> </span><span class="tok-p">{</span>
+<span class="tok-w">        </span><span class="tok-n">puts</span><span class="tok-p">(</span><span class="tok-s">&quot;第一次到达保存点&quot;</span><span class="tok-p">);</span>
+<span class="tok-w">        </span><span class="tok-n">inner</span><span class="tok-p">();</span>
+<span class="tok-w">        </span><span class="tok-n">puts</span><span class="tok-p">(</span><span class="tok-s">&quot;这一行不会执行&quot;</span><span class="tok-p">);</span>
+<span class="tok-w">    </span><span class="tok-p">}</span><span class="tok-w"> </span><span class="tok-k">else</span><span class="tok-w"> </span><span class="tok-p">{</span>
+<span class="tok-w">        </span><span class="tok-n">puts</span><span class="tok-p">(</span><span class="tok-s">&quot;从深层调用返回到保存点&quot;</span><span class="tok-p">);</span>
+<span class="tok-w">    </span><span class="tok-p">}</span>
+<span class="tok-w">    </span><span class="tok-k">return</span><span class="tok-w"> </span><span class="tok-mi">0</span><span class="tok-p">;</span>
+<span class="tok-p">}</span>
+</code></pre>
+<h3 id="section-20">必须守住的边界<a class="anchor" href="#section-20" aria-label="链接到本节">#</a></h3>
+<ul>
+<li>保存点所在函数必须仍在运行。若函数已经返回，再跳回它的旧栈帧，行为未定义。</li>
+<li>保存点所在函数中，在保存后被修改过的非 <code>volatile</code> 自动局部变量，跳回后的值可能不确定；不能把旧寄存器恢复误当成可靠的变量回滚。</li>
+<li>被跳过的函数不会正常执行收尾：已打开的文件、已分配的堆块不会自动关闭或释放。必须自己设计清理路径。</li>
+<li>从信号处理函数恢复时，<code>sigsetjmp(env, 1)</code> 与 <code>siglongjmp</code> 可以保存、恢复信号屏蔽集合；普通 <code>setjmp</code> 不可移植地保证这一点。</li>
+<li>课件 Ctrl-C 重新开始示例是在同一进程内回到保存点，不是重新 <code>exec</code>，也不是重置所有状态。从处理函数跳走还涉及被打断函数的安全性，不能把它作为任意代码的通用异常处理替代品。</li>
+</ul>
+<h2 id="section-21">复习时自己走一遍<a class="anchor" href="#section-21" aria-label="链接到本节">#</a></h2>
+<ul>
+<li>后台子退出：事件产生 → <code>SIGCHLD</code> 待处理 → 解除屏蔽 → 处理函数循环回收 → Shell 继续读命令。</li>
+<li>作业表竞态：画出“子退出、父登记、处理函数删除”的先后关系，说明屏蔽保护的是哪两步。</li>
+<li>信号等待：指出检查条件与入睡之间是否存在空隙，说明为什么需要循环。</li>
+<li>非局部跳转：标出保存点所属函数是否还活着、恢复后的返回值、被跳过的清理，以及不能保证恢复的变量。</li>
+</ul>
+<h2 id="section-22">来源与核对说明<a class="anchor" href="#section-22" aria-label="链接到本节">#</a></h2>
+<p>主体对应课件 pp.5–20（Shell）、23–48（信号）、49–63（安全与同步）、65–72（非局部跳转）。平台差异及标准／实时信号边界参考 <a href="https://man7.org/linux/man-pages/man7/signal.7.html">Linux signal(7)</a>。课件的教学模型与实际接口限制在相关段落分开说明。</p>
+<div class="pager"><a href="16-ecf-processes.html">上一章<br>16 · 异常控制流与进程</a><a href="18-system-io.html">下一章<br>18 · 系统级 I/O：文件、共享与缓冲</a></div><footer>理解表示，追踪执行。<span><a href="14-coverage.html">资料来源与覆盖范围</a></span></footer></main><aside aria-label="本页目录"><div class="nav-label">本页内容</div><a href="#section-1">先把本章的问题连起来</a><a href="#section-2">Shell 怎样运行一条命令</a><a href="#section-3">Shell 是普通应用程序</a><a href="#section-4">从输入到下一次提示符</a><a href="#section-5">信号：通知、等待处理和实际处理</a><a href="#section-6">三个动作不要混在一起</a><a href="#section-7">标准信号不是事件计数器</a><a href="#section-8">常用信号及默认动作</a><a href="#section-9">发送目标：一个进程还是一个进程组</a><a href="#section-10">安装处理函数与临时屏蔽</a><a href="#section-11">处理函数怎样写才可靠</a><a href="#section-12">为什么 printf 和 malloc 不适合放进去</a><a href="#section-13">回收子进程：通知一次，检查到没有为止</a><a href="#section-14">fork 与作业表：为什么屏蔽必须提前</a><a href="#section-15">等待信号：为什么需要 sigsuspend</a><a href="#section-16">两种看似可行的等待为什么不够</a><a href="#section-17">正确过程：保护检查，把解除屏蔽与入睡合在一起</a><a href="#section-18">非局部跳转：直接回到仍然有效的调用现场</a><a href="#section-19">保存与恢复什么</a><a href="#section-20">必须守住的边界</a><a href="#section-21">复习时自己走一遍</a><a href="#section-22">来源与核对说明</a><a href="#main">回到顶部 ↑</a></aside></div><script src="app.js?v=8c97512934a3"></script></body></html>

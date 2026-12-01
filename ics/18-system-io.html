@@ -1,0 +1,298 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>18 · 系统级 I/O：文件、共享与缓冲 · ZJZJ / ICS</title><meta name="description" content="北京大学 ICS 复习手册：课程知识、公式推导、边界情况、小班拓展与往年题导航。"><link rel="stylesheet" href="katex/katex.min.css"><link rel="stylesheet" href="style.css?v=529276fe0694"><link rel="icon" href="favicon.svg" type="image/svg+xml"></head><body class=""><a class="skip" href="#main">跳到正文</a><header><a class="brand" href="index.html">ZJZJ<span> / ICS NOTES</span></a><div class="header-right"><a href="https://blog.zjzj.work/">学习空间</a><a href="all.html">整本阅读</a><button type="button" onclick="window.print()">打印</button><button id="menu" aria-expanded="false" aria-controls="chapters">目录</button></div></header><div class="layout"><nav id="chapters" aria-label="章节目录"><div class="nav-label">2026 · 复习手册</div><a  href="00-guide.html">复习范围与使用说明</a><a  href="01-overview.html">01 · 系统概述与基本模型</a><a  href="02-integers.html">02 · 位、字节与整数</a><a  href="03-floating-point.html">03 · 浮点表示、舍入与运算</a><a  href="04-assembly-basics.html">04 · 机器级编程基础</a><a  href="05-control.html">05 · 条件码、分支、循环与 switch</a><a  href="06-procedures.html">06 · 过程调用、栈与 ABI</a><a  href="07-data.html">07 · 数组、结构体、指针与浮点汇编</a><a  href="08-advanced.html">08 · 机器级进阶与内存安全</a><a  href="09-isa-logic.html">09 · Y86-64 指令集与逻辑设计</a><a  href="10-sequential.html">10 · SEQ 顺序处理器与 HCL 控制</a><a  href="11-pipeline.html">11 · PIPE 流水线与冒险控制</a><a  href="12-memory-hierarchy.html">12 · 存储技术、局部性与存储层次</a><a  href="13-cache-memories.html">13 · Cache 组织、访问与局部性优化</a><a  href="14-optimization.html">14 · 程序优化、依赖链与指令级并行</a><a  href="15-linking.html">15 · 链接、目标文件与库</a><a  href="16-ecf-processes.html">16 · 异常控制流与进程</a><a  href="17-signals.html">17 · 信号与非局部跳转</a><a aria-current=page href="18-system-io.html">18 · 系统级 I/O：文件、共享与缓冲</a><a  href="19-virtual-memory.html">19 · 虚拟内存：从地址到物理页</a><a  href="20-memory-systems.html">20 · 虚拟内存系统与内存映射</a><a  href="21-dynamic-memory.html">21 · 动态内存分配</a><a  href="11-quiz01.html">附录 A · 第一次测验答案回查</a><a  href="12-past-papers.html">附录 B · 往年题与勘误</a><a  href="13-seminars.html">附录 C · 小班研讨与作业</a><a  href="14-coverage.html">附录 D · 课件覆盖索引与来源</a><a  href="15-quiz02.html">附录 E · 第二次测验分章习题</a><div class="nav-foot">依据本地课件与公开题库<br>更新于 2026.12.01</div></nav><main id="main"><div class="eyebrow">COMPUTER SYSTEMS · PEKING UNIVERSITY</div><h1>18 · 系统级 I/O：文件、共享与缓冲</h1>
+<p>依据 2026-11-19 第 18 讲全部 60 页课件及本讲研讨单整理。本章的主线是：文件里存着字节，程序用一个整数找到打开的文件，内核记录读到哪里，库再用缓冲区减少进入内核的次数。</p>
+<h2 id="section-1">先分清三层接口<a class="anchor" href="#section-1" aria-label="链接到本节">#</a></h2>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>层次</th>
+<th>程序拿什么操作</th>
+<th>典型函数</th>
+<th>解决的问题</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Unix I/O</td>
+<td>整数文件描述符 <code>fd</code></td>
+<td><code>open/read/write/lseek/close</code></td>
+<td>直接请求内核打开、读写、定位和关闭</td>
+</tr>
+<tr>
+<td>C 标准 I/O</td>
+<td><code>FILE *</code> 流</td>
+<td><code>fopen/fgets/fread/fprintf/fclose</code></td>
+<td>格式转换、按行处理、用户态缓冲</td>
+</tr>
+<tr>
+<td>教材 RIO</td>
+<td><code>fd</code> 或 <code>rio_t</code> 缓冲对象</td>
+<td><code>rio_readn/rio_writen/rio_readlineb</code></td>
+<td>重复处理短读写和中断，便于网络程序使用</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>标准 I/O 与 RIO 都建立在 Unix I/O 之上；它们是两套上层接口，不是三种不同的磁盘。</li>
+<li><code>read</code> 返回已经读到的字节数，<code>fread</code> 返回完整元素数，<code>fgets</code> 返回指针，不能把所有接口的返回值都当成“读到多少字节”。</li>
+<li>“没有用户态缓冲”不等于绕过内核缓存，也不等于每次直接访问磁盘。</li>
+</ul>
+<h2 id="section-2">文件、类型、目录和路径<a class="anchor" href="#section-2" aria-label="链接到本节">#</a></h2>
+<h3 id="section-3">字节序列怎样变成文本<a class="anchor" href="#section-3" aria-label="链接到本节">#</a></h3>
+<ul>
+<li>普通文件可看成 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>B</mi><mn>0</mn></msub><mo separator="true">,</mo><msub><mi>B</mi><mn>1</mn></msub><mo separator="true">,</mo><mo>…</mo><mo separator="true">,</mo><msub><mi>B</mi><mrow><mi>m</mi><mo>−</mo><mn>1</mn></mrow></msub></mrow><annotation encoding="application/x-tex">B_0,B_1,\ldots,B_{m-1}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8917em;vertical-align:-0.2083em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0502em;">B</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0502em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0502em;">B</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0502em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner">…</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0502em;">B</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0502em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">m</span><span class="mbin mtight">−</span><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2083em;"><span></span></span></span></span></span></span></span></span></span></span>，每项是一字节。文本和二进制是程序解释这些字节的方式，内核不会因为文件扩展名不同就自动翻译内容。</li>
+<li>文本需要字符编码。例如 UTF-8 中一个汉字通常占多个字节，因此文件字节数不一定等于字符数。</li>
+<li>Unix 换行通常是 <code>\n</code>，Windows 文本常用 <code>\r\n</code>；后者多出的回车可由 <code>cat -v</code> 显示成 <code>^M</code>。不能用“每行一个换行字节”处理所有来源文件。</li>
+<li>二进制数据可以含 <code>0x00</code> 和 <code>0x0A</code>；这些是有效数据，不一定是字符串结尾或文本换行。</li>
+</ul>
+<h3 id="section-4">目录保存名字到文件的关联<a class="anchor" href="#section-4" aria-label="链接到本节">#</a></h3>
+<ul>
+<li>普通文件存内容；目录保存名称与文件对象的关联；设备文件提供设备访问接口；套接字用于通信。此外还有管道、符号链接等类型。</li>
+<li>统一的描述符接口能用于多种对象，但不是每个对象都支持所有操作。例如管道和套接字一般不能 <code>lseek</code>。</li>
+<li>绝对路径从 <code>/</code> 开始，按根目录查找；相对路径从进程当前工作目录查找。</li>
+<li><code>.</code> 表示当前目录，<code>..</code> 表示父目录。例如当前目录为 <code>/home/u</code> 时，<code>../v/a.txt</code> 指向 <code>/home/v/a.txt</code>。</li>
+<li>用 <code>opendir</code> 打开目录遍历对象，反复 <code>readdir</code> 取 <code>struct dirent</code>，通过 <code>d_name</code> 得到名称，最后 <code>closedir</code>。结束与错误都可能返回 <code>NULL</code>，要区分时结合 <code>errno</code>；名称本身并不等于完整路径。</li>
+</ul>
+<h2 id="section-5">open、close：整数只是进程自己的入口<a class="anchor" href="#section-5" aria-label="链接到本节">#</a></h2>
+<ul>
+<li><code>open(path, flags, ...)</code> 成功返回非负整数，失败返回 −1；内核通常选择当前最小未用描述符。</li>
+<li><code>O_RDONLY/O_WRONLY/O_RDWR</code> 指定读、写或读写；<code>O_CREAT</code> 在不存在时创建，此时必须提供权限参数；<code>O_TRUNC</code> 在满足条件时截断原文件；<code>O_APPEND</code> 使每次写入从当时文件末尾开始。</li>
+<li>创建权限还会受 <code>umask</code> 等限制。<code>open</code> 默认不会创建不存在的文件，除非指定创建选项。</li>
+<li>约定描述符 0、1、2 分别是标准输入、标准输出、标准错误。它们可以连接终端，也可以被重定向到文件、管道等，并非固定等于键盘、屏幕。</li>
+<li><code>close(fd)</code> 释放这个入口。内核里被共享的打开文件状态，要到最后一个引用释放后才能整体释放；文件内容不会因此被删除。</li>
+<li>检查错误，但不要盲目重试 <code>close</code>：描述符可能已经释放并被别处重新使用，错误恢复需要依据接口语义。</li>
+</ul>
+<h2 id="section-6">read、write 和 lseek：逐步跟踪当前位置<a class="anchor" href="#section-6" aria-label="链接到本节">#</a></h2>
+<h3 id="section-7">返回值先于缓冲区内容<a class="anchor" href="#section-7" aria-label="链接到本节">#</a></h3>
+<ul>
+<li><code>read(fd, buf, n)</code> 请求最多读 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi></mrow><annotation encoding="application/x-tex">n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span></span></span></span></span> 字节，返回 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>r</mi><mo>&gt;</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">r&gt;0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.5782em;vertical-align:-0.0391em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">r</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&gt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span></span> 表示实际读到 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>r</mi></mrow><annotation encoding="application/x-tex">r</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">r</span></span></span></span></span> 字节；返回 0 表示本次已到输入结束；返回 −1 表示失败并设置 <code>errno</code>。</li>
+<li>对普通文件，读取从当前偏移 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi></mrow><annotation encoding="application/x-tex">k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span></span></span></span></span> 开始，成功后偏移变成 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mo>+</mo><mi>r</mi></mrow><annotation encoding="application/x-tex">k+r</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.7778em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">r</span></span></span></span></span>。<code>read</code> 不自动添加字符串终止符 <code>\0</code>。</li>
+<li><code>write(fd, buf, n)</code> 同样返回实际写入字节数。不能因为返回正数就认定 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi></mrow><annotation encoding="application/x-tex">n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span></span></span></span></span> 字节全部完成。</li>
+<li><code>lseek(fd, offset, whence)</code> 用 <code>SEEK_SET/SEEK_CUR/SEEK_END</code> 选择起点，改变可定位文件的偏移；它本身不读写数据。定位到文件末尾之外再写可能产生空洞，空洞读取为零。</li>
+</ul>
+<h3 id="section-8">短读写不是自动失败<a class="anchor" href="#section-8" aria-label="链接到本节">#</a></h3>
+<ul>
+<li>请求 100 字节，返回 40，是一次成功的短读；下一次应该继续处理，而不是使用未被填充的 60 字节。</li>
+<li>文件末尾、终端按行输入、网络暂时只有一部分数据，都可能出现短读。普通文件写入也可能因空间或资源限制出现短写，课件“磁盘写不会短计数”的说法不能作为通用保证。</li>
+<li>返回 −1 且 <code>errno==EINTR</code> 表示本次调用被信号打断，可能需要重试；已返回正数时先处理这部分，不能从头重复写。</li>
+<li>对非阻塞描述符，<code>EAGAIN</code> 需要等待可读／可写条件；下面及教材基础 RIO 主要按阻塞 I/O 理解，不把所有错误都无限重试。</li>
+</ul>
+<h3 id="section-9">写完一段数据的循环<a class="anchor" href="#section-9" aria-label="链接到本节">#</a></h3>
+<pre><code class="language-c"><span class="tok-cp">#include</span><span class="tok-w"> </span><span class="tok-cpf">&lt;errno.h&gt;</span>
+<span class="tok-cp">#include</span><span class="tok-w"> </span><span class="tok-cpf">&lt;stddef.h&gt;</span>
+<span class="tok-cp">#include</span><span class="tok-w"> </span><span class="tok-cpf">&lt;unistd.h&gt;</span>
+
+<span class="tok-cm">/* 阻塞描述符；成功写完返回 0，发生错误返回 -1。 */</span>
+<span class="tok-k">static</span><span class="tok-w"> </span><span class="tok-kt">int</span><span class="tok-w"> </span><span class="tok-nf">write_all</span><span class="tok-p">(</span><span class="tok-kt">int</span><span class="tok-w"> </span><span class="tok-n">fd</span><span class="tok-p">,</span><span class="tok-w"> </span><span class="tok-k">const</span><span class="tok-w"> </span><span class="tok-kt">void</span><span class="tok-w"> </span><span class="tok-o">*</span><span class="tok-n">buf</span><span class="tok-p">,</span><span class="tok-w"> </span><span class="tok-kt">size_t</span><span class="tok-w"> </span><span class="tok-n">n</span><span class="tok-p">)</span>
+<span class="tok-p">{</span>
+<span class="tok-w">    </span><span class="tok-k">const</span><span class="tok-w"> </span><span class="tok-kt">unsigned</span><span class="tok-w"> </span><span class="tok-kt">char</span><span class="tok-w"> </span><span class="tok-o">*</span><span class="tok-n">p</span><span class="tok-w"> </span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-n">buf</span><span class="tok-p">;</span>
+<span class="tok-w">    </span><span class="tok-k">while</span><span class="tok-w"> </span><span class="tok-p">(</span><span class="tok-n">n</span><span class="tok-w"> </span><span class="tok-o">!=</span><span class="tok-w"> </span><span class="tok-mi">0</span><span class="tok-p">)</span><span class="tok-w"> </span><span class="tok-p">{</span>
+<span class="tok-w">        </span><span class="tok-kt">ssize_t</span><span class="tok-w"> </span><span class="tok-n">r</span><span class="tok-w"> </span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-n">write</span><span class="tok-p">(</span><span class="tok-n">fd</span><span class="tok-p">,</span><span class="tok-w"> </span><span class="tok-n">p</span><span class="tok-p">,</span><span class="tok-w"> </span><span class="tok-n">n</span><span class="tok-p">);</span>
+<span class="tok-w">        </span><span class="tok-k">if</span><span class="tok-w"> </span><span class="tok-p">(</span><span class="tok-n">r</span><span class="tok-w"> </span><span class="tok-o">&lt;</span><span class="tok-w"> </span><span class="tok-mi">0</span><span class="tok-p">)</span><span class="tok-w"> </span><span class="tok-p">{</span>
+<span class="tok-w">            </span><span class="tok-k">if</span><span class="tok-w"> </span><span class="tok-p">(</span><span class="tok-n">errno</span><span class="tok-w"> </span><span class="tok-o">==</span><span class="tok-w"> </span><span class="tok-n">EINTR</span><span class="tok-p">)</span>
+<span class="tok-w">                </span><span class="tok-k">continue</span><span class="tok-p">;</span>
+<span class="tok-w">            </span><span class="tok-k">return</span><span class="tok-w"> </span><span class="tok-mi">-1</span><span class="tok-p">;</span>
+<span class="tok-w">        </span><span class="tok-p">}</span>
+<span class="tok-w">        </span><span class="tok-k">if</span><span class="tok-w"> </span><span class="tok-p">(</span><span class="tok-n">r</span><span class="tok-w"> </span><span class="tok-o">==</span><span class="tok-w"> </span><span class="tok-mi">0</span><span class="tok-p">)</span><span class="tok-w"> </span><span class="tok-p">{</span>
+<span class="tok-w">            </span><span class="tok-n">errno</span><span class="tok-w"> </span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-n">EIO</span><span class="tok-p">;</span>
+<span class="tok-w">            </span><span class="tok-k">return</span><span class="tok-w"> </span><span class="tok-mi">-1</span><span class="tok-p">;</span>
+<span class="tok-w">        </span><span class="tok-p">}</span>
+<span class="tok-w">        </span><span class="tok-n">p</span><span class="tok-w"> </span><span class="tok-o">+=</span><span class="tok-w"> </span><span class="tok-p">(</span><span class="tok-kt">size_t</span><span class="tok-p">)</span><span class="tok-n">r</span><span class="tok-p">;</span>
+<span class="tok-w">        </span><span class="tok-n">n</span><span class="tok-w"> </span><span class="tok-o">-=</span><span class="tok-w"> </span><span class="tok-p">(</span><span class="tok-kt">size_t</span><span class="tok-p">)</span><span class="tok-n">r</span><span class="tok-p">;</span>
+<span class="tok-w">    </span><span class="tok-p">}</span>
+<span class="tok-w">    </span><span class="tok-k">return</span><span class="tok-w"> </span><span class="tok-mi">0</span><span class="tok-p">;</span>
+<span class="tok-p">}</span>
+</code></pre>
+<ul>
+<li>比如写 10 字节，第一次完成 4 字节：指针前移 4，余量减到 6；第二次从第 5 字节写，不重写头部。</li>
+<li>复制文件时，可用一块数组反复 <code>read</code>，然后只把本次实际读到的字节数交给写循环。逐字节调用也能完成任务，但系统调用次数显著增加。</li>
+<li><code>write</code> 成功表示数据按接口要求被接收，不表示已经持久保存到设备；需要持久性时另考虑 <code>fsync</code> 等接口。</li>
+</ul>
+<h2 id="section-10">文件属性：stat 查到的不是文件正文<a class="anchor" href="#section-10" aria-label="链接到本节">#</a></h2>
+<ul>
+<li><strong>元数据</strong> 就是文件的属性，例如类型、长度、所属用户、权限、时间和设备编号。</li>
+<li><code>stat(path, &amp;st)</code> 根据路径查询；<code>fstat(fd, &amp;st)</code> 查询已打开文件；符号链接自身的属性要与跟随链接后的目标属性区分。</li>
+<li><code>st_size</code> 为文件逻辑字节长度；<code>st_blocks</code> 表示分配的块数，两者在稀疏文件中不必成固定比例。</li>
+<li><code>st_mode</code> 同时含类型和权限信息：用 <code>S_ISREG/S_ISDIR</code> 判类型，用 <code>S_IRUSR</code> 等掩码检查所有者权限位。</li>
+<li><code>st_atime</code> 是访问时间，<code>st_mtime</code> 是内容修改时间，<code>st_ctime</code> 是状态修改时间，<strong>不是创建时间</strong>。</li>
+<li>课件 <code>statcheck</code> 只检查所有者读权限位，打印的 read yes/no 不是对“当前进程能否读”的完整判定；用户身份、组、ACL、目录搜索权限和特权等都会影响实际结果。通常以实际 <code>open</code> 是否成功并检查错误为准，避免检查后状态变化。</li>
+</ul>
+<h2 id="section-11">三层表：究竟共享什么<a class="anchor" href="#section-11" aria-label="链接到本节">#</a></h2>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>结构</th>
+<th>属于谁</th>
+<th>保存什么</th>
+<th>分析时问什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>描述符表</td>
+<td>每个进程一份</td>
+<td>整数 <code>fd</code> 指向哪个打开文件对象、描述符标志</td>
+<td>这个整数在当前进程里指向哪条记录？</td>
+</tr>
+<tr>
+<td>打开文件表</td>
+<td>内核管理，可被共享</td>
+<td>当前偏移、打开状态标志、引用关系</td>
+<td>这两个入口是否共用读写位置？</td>
+</tr>
+<tr>
+<td>文件对象信息</td>
+<td>内核中的文件系统对象</td>
+<td>类型、大小、权限及内容关联</td>
+<td>它们最终是否访问同一个文件？</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>同一进程对同一路径 <code>open</code> 两次：通常得到两个打开文件对象，偏移彼此独立，底层文件内容相同。</li>
+<li><code>dup</code> 或 <code>dup2</code>：新描述符指向已有打开文件对象，因此共享偏移和文件状态标志，不复制文件内容。</li>
+<li><code>fork</code>：父子的描述符表是两份，但相应入口指向同一个打开文件对象，因此共享偏移。某方关闭自己的描述符不会立即关闭另一方的入口。</li>
+<li><code>execve</code> 通常保留打开的描述符，使重定向能传到新程序；设置 <code>FD_CLOEXEC</code> 的描述符例外，会在成功执行时关闭。</li>
+<li>课件 v-node 图用于解释层次；Linux 具体对象名称和实现不必逐字对应图中的三张全局数组。</li>
+</ul>
+<h2 id="section-12">dup2 与重定向：只改入口，不改程序<a class="anchor" href="#section-12" aria-label="链接到本节">#</a></h2>
+<ul>
+<li><code>dup(oldfd)</code> 分配一个新的空闲描述符；<code>dup2(oldfd, newfd)</code> 指定新入口编号。</li>
+<li><code>dup2(4, 1)</code> 使描述符 1 指向原先 4 指向的打开文件对象；若 1 原先打开，则在操作中关闭其旧引用。它不是把文件4的字节复制到文件1。</li>
+<li><code>oldfd==newfd</code> 且有效时不必改动。关闭多余入口时也必须留意这个情况。</li>
+<li>Shell 实现 <code>ls &gt; out.txt</code>：子进程打开输出文件 → <code>dup2(fd, STDOUT_FILENO)</code> → 必要时关闭多余 <code>fd</code> → <code>execve</code>。<code>ls</code> 继续写标准输出，不需要知道重定向发生了什么。</li>
+<li>在子进程中完成这件事，可以让父 Shell 的提示符仍输出到原终端。</li>
+</ul>
+<h3 id="section-13">例一：三个 open 加一次 dup2<a class="anchor" href="#section-13" aria-label="链接到本节">#</a></h3>
+<p>文件内容为 <code>abcde</code>，三个 <code>open</code> 得到 <code>fd1/fd2/fd3</code>，随后 <code>dup2(fd2, fd3)</code>。</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>操作</th>
+<th>读出</th>
+<th>哪一个偏移发生变化</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>read(fd1, &amp;c1, 1)</code></td>
+<td><code>a</code></td>
+<td>fd1 独有的偏移从0到1</td>
+</tr>
+<tr>
+<td><code>read(fd2, &amp;c2, 1)</code></td>
+<td><code>a</code></td>
+<td>fd2/fd3 共享偏移从0到1</td>
+</tr>
+<tr>
+<td><code>read(fd3, &amp;c3, 1)</code></td>
+<td><code>b</code></td>
+<td>同一个共享偏移从1到2</td>
+</tr>
+</tbody>
+</table></div>
+<p>所以 <code>c1=a,c2=a,c3=b</code>。即使三个描述符编号不同，也不代表有三个独立偏移。</p>
+<h3 id="section-14">例二：先读一个字节，再 fork<a class="anchor" href="#section-14" aria-label="链接到本节">#</a></h3>
+<ul>
+<li>父先读到 <code>a</code>，偏移到1，再 <code>fork</code>。父子各自的变量 <code>c1</code> 都是 <code>a</code>，这来自普通内存的复制。</li>
+<li>父子随后各 <code>read</code> 一次，共享偏移依次从1到2再到3，两个读取得到 <code>b</code>、<code>c</code>。</li>
+<li>谁得到 <code>b</code> 取决于谁先完成对应读取；打印先后还可能受调度影响。课件用 <code>sleep(s)</code> 倾向某种顺序，但睡眠不构成严格同步证明。</li>
+</ul>
+<h3 id="section-15">例三：追加写与共享偏移并存<a class="anchor" href="#section-15" aria-label="链接到本节">#</a></h3>
+<p>对应课件 p.58，所有写入假定完整成功。</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>文件内容</th>
+<th>偏移解释</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>fd1 创建并截断，写 <code>pqrs</code></td>
+<td><code>pqrs</code></td>
+<td>fd1 偏移4</td>
+</tr>
+<tr>
+<td>另开 fd3 为追加模式，写 <code>jklmn</code></td>
+<td><code>pqrsjklmn</code></td>
+<td>fd3 偏移9；fd1 仍4</td>
+</tr>
+<tr>
+<td>fd2=<code>dup(fd1)</code>，写 <code>wxyz</code></td>
+<td><code>pqrswxyzn</code></td>
+<td>fd1/fd2 从4到8，覆盖中间4字节</td>
+</tr>
+<tr>
+<td>fd3 再写 <code>ef</code></td>
+<td><code>pqrswxyznef</code></td>
+<td>追加时重新取末尾位置，从9写到11</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="section-16">标准 I/O 缓冲：程序交出的字节可能还没进入内核<a class="anchor" href="#section-16" aria-label="链接到本节">#</a></h2>
+<h3 id="section-17">输入缓冲与输出缓冲分别做什么<a class="anchor" href="#section-17" aria-label="链接到本节">#</a></h3>
+<ul>
+<li>输入：库一次 <code>read</code> 一批字节，程序以后几次 <code>getc/fgets</code> 从库缓冲区取；读完才再次进入内核。</li>
+<li>输出：多次 <code>putc/printf</code> 先把字节放进库缓冲区，达到刷新条件后集中 <code>write</code>。</li>
+<li>因此六次打印单字符不一定对应六次 <code>write</code>；可用 <code>strace</code> 观察系统调用，但一次观察到的次数不是所有缓冲设置的保证。</li>
+<li><code>FILE *</code> 除缓冲外还维护 EOF、错误、当前位置相关状态；它不是一个可直接当整数使用的描述符。</li>
+</ul>
+<h3 id="section-18">什么时候刷新<a class="anchor" href="#section-18" aria-label="链接到本节">#</a></h3>
+<ul>
+<li><strong>全缓冲</strong>：通常在缓冲区满、显式 <code>fflush</code>、关闭流或正常退出时刷新；输出到普通文件常采用这种方式。</li>
+<li><strong>行缓冲</strong>：遇换行会触发输出；连接终端的标准输出通常如此。不能把“换行一定刷新”推广到全缓冲文件输出。</li>
+<li><strong>无缓冲</strong>：尽快输出，标准错误通常如此。</li>
+<li><code>exit</code> 和从 <code>main</code> 正常返回会处理标准流；<code>_exit</code> 不进行标准 I/O 刷新。异常终止也不能假定缓冲区一定保留。</li>
+<li><code>fflush</code> 把用户态输出缓冲交给底层，不等于数据已落盘。</li>
+</ul>
+<h3 id="section-19">fork 为什么会重复输出<a class="anchor" href="#section-19" aria-label="链接到本节">#</a></h3>
+<ul>
+<li><code>fork</code> 会复制尚未输出的用户态缓冲区，却让父子的底层描述符共享打开文件对象。</li>
+<li>若先 <code>printf(&quot;hello&quot;)</code> 但未刷新，再 <code>fork</code>，父子都正常退出，各自的库可能各刷新一份 <code>hello</code>。</li>
+<li>解决思路是在 <code>fork</code> 前刷新应输出的内容，并在子进程 <code>exec</code> 失败路径采用合适的退出方式。不要用“fork 前的 printf 没有重执行”否认缓冲区被复制。</li>
+</ul>
+<h3 id="section-20">按行与按元素读写<a class="anchor" href="#section-20" aria-label="链接到本节">#</a></h3>
+<ul>
+<li><code>fgets(buf, size, stream)</code> 最多存 <code>size-1</code> 个字符并补 <code>\0</code>，若读到换行通常保留它；一行过长会分多次读取。</li>
+<li>输出读入的文本用 <code>fputs(buf, stdout)</code> 或 <code>fprintf(stdout, &quot;%s&quot;, buf)</code>。课件 p.38 的 <code>fprintf(stdout, buf)</code> 会把文件内容当格式串，不应照抄。</li>
+<li><code>fread(ptr, size, count, stream)</code> 返回完整元素数。处理字节流可令 <code>size=1</code>；返回较少后用 <code>feof/ferror</code> 区分结束和错误。</li>
+<li><code>fwrite</code> 也需要检查返回的元素数；上层库存在缓冲不表示写入永远不会失败。</li>
+</ul>
+<h2 id="section-21">RIO：把“循环重试”和“批量预读”分开理解<a class="anchor" href="#section-21" aria-label="链接到本节">#</a></h2>
+<h3 id="section-22">无缓冲的 readn 和 writen<a class="anchor" href="#section-22" aria-label="链接到本节">#</a></h3>
+<ul>
+<li><code>rio_readn(fd, buf, n)</code> 持续读取，直到累计 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi></mrow><annotation encoding="application/x-tex">n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span></span></span></span></span> 字节、遇 EOF 或错误。成功读不足 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi></mrow><annotation encoding="application/x-tex">n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span></span></span></span></span> 通常意味着遇到 EOF；若一开始就 EOF 则返回0。</li>
+<li><code>rio_writen(fd, buf, n)</code> 持续写到完成，成功返回 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi></mrow><annotation encoding="application/x-tex">n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span></span></span></span></span>，错误返回 −1。调用者仍必须处理错误。</li>
+<li>两者在 <code>EINTR</code> 时继续，正常短计数时更新指针和剩余长度。这里“无缓冲”是没有持久的用户态预读缓存，不代表不使用调用者的数组。</li>
+<li><code>readn</code> 适合已知长度的数据段。若网络协议没有告诉长度，而对方又不关闭连接，贸然请求很大长度会一直等；网络的一次 <code>write</code> 不对应接收方的一次 <code>read</code>。</li>
+</ul>
+<h3 id="section-23">有缓冲的 readlineb 和 readnb<a class="anchor" href="#section-23" aria-label="链接到本节">#</a></h3>
+<ul>
+<li><code>rio_readinitb(&amp;rio, fd)</code> 初始化描述符、未读数量和指针，本身不读取文件内容。</li>
+<li><code>rio_readlineb(&amp;rio, buf, maxlen)</code> 按文本行取数据，通常到换行、EOF 或已收集 <code>maxlen-1</code> 字节为止，再补 <code>\0</code>；返回的数据字节数不含额外终止符。</li>
+<li><code>rio_readnb(&amp;rio, buf, n)</code> 从同一个缓存连续取二进制数据，目标是累计 <span class="math inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi></mrow><annotation encoding="application/x-tex">n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span></span></span></span></span> 字节，EOF 可使其提前结束。课件 p.46 中 <code>maxlen</code> 是笔误，此接口用 <code>n</code>。</li>
+<li><code>rio_fd</code> 是底层描述符，<code>rio_cnt</code> 是缓冲区里尚未交给调用者的字节数，<code>rio_bufptr</code> 指向下一个未读字节，<code>rio_buf</code> 保存预读内容。</li>
+</ul>
+<h3 id="section-24">为什么不能随意混用<a class="anchor" href="#section-24" aria-label="链接到本节">#</a></h3>
+<ul>
+<li>假设底层一次读入100字节，<code>readlineb</code> 只交给你前10字节；内核偏移已经是100，而 RIO 里还留着90字节。</li>
+<li>此时直接 <code>read</code> 或 <code>rio_readn</code> 会从第101字节继续，跳过缓冲区中尚未交付的数据；再回到 RIO，又会读出更早的数据，顺序就乱了。</li>
+<li><code>readlineb</code> 与 <code>readnb</code> 可以通过<strong>同一个 <code>rio_t</code> 对象</strong> 交替使用，因为它们共享缓冲状态。不能为同一输入流创建多个互不知情的预读器。</li>
+<li>教材“线程安全”侧重避免全局共享缓冲；多个线程并发操作同一个缓冲对象仍需同步，不代表可任意并发读同一个流。</li>
+</ul>
+<h2 id="section-25">根据数据和场景选接口<a class="anchor" href="#section-25" aria-label="链接到本节">#</a></h2>
+<ul>
+<li>普通文本文件、格式化输出：标准 I/O 较方便；注意格式串、长度和错误检查。</li>
+<li>网络协议：区分“读一行头部”和“读固定长度正文”，可以用 RIO；标准 I/O 不是物理上不能用套接字，但双向流切换和缓冲规则更容易出错。</li>
+<li>信号处理函数：只选明确异步信号安全的接口，必要时用 <code>write</code>；不能把所有名字像 Unix I/O 的函数都不加核对地放进去。</li>
+<li>任意二进制：按返回长度处理字节，使用 <code>read/fread/rio_readn/rio_readnb</code> 等。不要用 <code>strlen</code> 决定长度，也不要用文本换行决定消息边界，除非文件格式本身规定如此。</li>
+<li>效率比较要看系统调用次数和数据大小；逐字节 <code>read</code> 通常比库缓冲慢，不能用“Unix I/O 层次最低”就推断总是最快。</li>
+</ul>
+<h2 id="section-26">本章做题路线与来源<a class="anchor" href="#section-26" aria-label="链接到本节">#</a></h2>
+<ul>
+<li>文件共享题：先画描述符箭头 → 给每个打开文件对象单独记偏移 → 每一步更新偏移和内容 → 最后判断输出，不从描述符编号直接猜答案。</li>
+<li>缓冲题：同时记“内核已经读到哪”和“库已经交给程序多少”，再处理 <code>fork</code>、刷新和接口混用。</li>
+<li>对应课件 pp.4–17（文件与读写）、19–31（共享和重定向）、33–38（标准 I/O）、40–54（RIO）、55–60（二进制、综合例题和目录）。短写边界依据 <a href="https://man7.org/linux/man-pages/man2/write.2.html">Linux write(2)</a> 核对；本讲研讨逐项回查见<a href="13-seminars.html">附录 C</a>。</li>
+</ul>
+<div class="pager"><a href="17-signals.html">上一章<br>17 · 信号与非局部跳转</a><a href="19-virtual-memory.html">下一章<br>19 · 虚拟内存：从地址到物理页</a></div><footer>理解表示，追踪执行。<span><a href="14-coverage.html">资料来源与覆盖范围</a></span></footer></main><aside aria-label="本页目录"><div class="nav-label">本页内容</div><a href="#section-1">先分清三层接口</a><a href="#section-2">文件、类型、目录和路径</a><a href="#section-3">字节序列怎样变成文本</a><a href="#section-4">目录保存名字到文件的关联</a><a href="#section-5">open、close：整数只是进程自己的入口</a><a href="#section-6">read、write 和 lseek：逐步跟踪当前位置</a><a href="#section-7">返回值先于缓冲区内容</a><a href="#section-8">短读写不是自动失败</a><a href="#section-9">写完一段数据的循环</a><a href="#section-10">文件属性：stat 查到的不是文件正文</a><a href="#section-11">三层表：究竟共享什么</a><a href="#section-12">dup2 与重定向：只改入口，不改程序</a><a href="#section-13">例一：三个 open 加一次 dup2</a><a href="#section-14">例二：先读一个字节，再 fork</a><a href="#section-15">例三：追加写与共享偏移并存</a><a href="#section-16">标准 I/O 缓冲：程序交出的字节可能还没进入内核</a><a href="#section-17">输入缓冲与输出缓冲分别做什么</a><a href="#section-18">什么时候刷新</a><a href="#section-19">fork 为什么会重复输出</a><a href="#section-20">按行与按元素读写</a><a href="#section-21">RIO：把“循环重试”和“批量预读”分开理解</a><a href="#section-22">无缓冲的 readn 和 writen</a><a href="#section-23">有缓冲的 readlineb 和 readnb</a><a href="#section-24">为什么不能随意混用</a><a href="#section-25">根据数据和场景选接口</a><a href="#section-26">本章做题路线与来源</a><a href="#main">回到顶部 ↑</a></aside></div><script src="app.js?v=8c97512934a3"></script></body></html>
